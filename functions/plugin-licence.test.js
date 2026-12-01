@@ -80,7 +80,9 @@ test("deneme sınırı", () => {
 
 test("öğrenci kuralı", () => {
   assert.ok(L.isPaidStudent({payment_confirmed: true, lesson_type: "monthly"}));
-  assert.ok(L.isPaidStudent({payment_confirmed: true, lesson_type: "subscription"}));
+  assert.ok(L.isPaidStudent({payment_confirmed: true, lesson_type: "subscription", subscription: {environment: "Production"}}));
+  assert.ok(!L.isPaidStudent({payment_confirmed: true, lesson_type: "subscription", subscription: {environment: "Sandbox"}}), "TestFlight (Sandbox) aboneliği bedava, sayılmaz");
+  assert.ok(!L.isPaidStudent({payment_confirmed: true, lesson_type: "subscription"}), "ortamı bilinmeyen abonelik sayılmaz");
   assert.ok(L.isPaidStudent({payment_confirmed: true, lesson_type: "single"}));
   assert.ok(!L.isPaidStudent({payment_confirmed: true, lesson_type: "trial"}), "deneme dersi öğrenci sayılmaz");
   assert.ok(!L.isPaidStudent({payment_confirmed: false, lesson_type: "monthly"}), "ödemesi onaylanmamış");
@@ -301,4 +303,22 @@ withDb("bilgisayar değişimi: sahibi sıfırlama ister, admin sıfırlar", asyn
   row = (await L.adminAction(db, {action: "list"})).items.find((x) => x.key === key);
   assert.ok(!row.reset_requested_at && !row.bound);
   assert.ok((await L.activate(db, {key, machine: M2, product: "phaseforge"}, "6.6.6.6")).ok);
+});
+
+withDb("TestFlight (Sandbox) abonesi ücretsiz anahtar alamaz; eskiden alınmışsa listede uyarı", async () => {
+  const {initializeApp, getApps} = require("firebase-admin/app");
+  const {getFirestore} = require("firebase-admin/firestore");
+  if (!getApps().length) initializeApp({projectId: process.env.GCLOUD_PROJECT || "demo-plugin"});
+  const db = getFirestore();
+  await L.adminAction(db, {action: "init"});
+  await db.collection("reservations").doc("uid-sb").set({payment_confirmed: true, lesson_type: "subscription", subscription: {environment: "Sandbox"}});
+  await db.collection("reservations").doc("uid-pr").set({payment_confirmed: true, lesson_type: "subscription", subscription: {environment: "Production"}});
+  assert.deepEqual(await L.claim(db, {uid: "uid-sb", token: {}}), {ok: false, code: "not_student"});
+  assert.equal((await L.mine(db, {uid: "uid-sb", token: {}}, "https://x/d")).eligible, false);
+  assert.ok((await L.claim(db, {uid: "uid-pr", token: {}})).ok, "gerçek abone alır");
+  // açık kapanmadan önce alınmış anahtar
+  await db.collection("plugin_licences").doc("PF-SBSBS-SBSBS-SBSBS-SBSBS").set({product: "phaseforge", owner_uid: "uid-sb", note: "öğrenci kendisi aldı", revoked: false, machine: null});
+  const items = (await L.adminAction(db, {action: "list"})).items;
+  assert.equal(items.find((x) => x.key === "PF-SBSBS-SBSBS-SBSBS-SBSBS").not_student, true);
+  assert.ok(!items.find((x) => x.owner_name === "" && x.key !== "PF-SBSBS-SBSBS-SBSBS-SBSBS" && x.not_student), "gerçek abone uyarı almaz");
 });

@@ -352,6 +352,18 @@ async function adminAction(db, data) {
   if (action === "list") {
     const snap = await col.where("product", "==", product).limit(2000).get();
     const items = snap.docs.map((d) => publicView(d.id, d.data()));
+    // Öğrencinin kendi aldığı anahtarlar: sahibi artık öğrenci sayılmıyorsa (ör. yalnız TestFlight/Sandbox
+    // aboneliği) admin listede uyarı görür ve iptal edebilir.
+    const claimed = snap.docs.filter((d) => d.data().owner_uid && d.data().note === "öğrenci kendisi aldı");
+    const refs = claimed.map((d) => db.collection("reservations").doc(d.data().owner_uid));
+    const recs = refs.length ? await db.getAll(...refs) : [];
+    const notStudent = new Set();
+    recs.forEach((r, i) => {
+      if (!isPaidStudent(r.exists ? r.data() : null)) notStudent.add(claimed[i].id);
+    });
+    items.forEach((it) => {
+      if (notStudent.has(it.key)) it.not_student = true;
+    });
     // sıfırlama isteyenler en üstte
     items.sort((a, b) => ((b.reset_requested_at ? 1 : 0) - (a.reset_requested_at ? 1 : 0)) ||
       ((b.created_at || 0) - (a.created_at || 0)));
@@ -399,8 +411,13 @@ const pluginLicenceAdmin = onCall(
 // ───────────────────────────── öğrenci mi?
 // Dersi satın almış öğrenci: reservations/{uid} var, deneme dersi değil ve ödemesi onaylı (havale onayı ya da
 // App Store aboneliği — appstore.js aboneliği payment_confirmed: true yazar). Paket bitse de hak kalır.
+// Güvenlik: App Store aboneliği yalnız GERÇEK (Production) satın almaysa sayılır. TestFlight/Xcode satın almaları
+// Sandbox'tır ve bedavadır; appstore.js bunlara da payment_confirmed: true yazar. Herkese açık TestFlight
+// bağlantısıyla bedava "abone" olup ücretsiz anahtar almak böylece kapanır.
 function isPaidStudent(res) {
-  return !!(res && res.payment_confirmed === true && res.lesson_type && res.lesson_type !== "trial");
+  if (!res || res.payment_confirmed !== true || !res.lesson_type || res.lesson_type === "trial") return false;
+  if (res.lesson_type === "subscription") return !!(res.subscription && res.subscription.environment === "Production");
+  return true;
 }
 
 async function studentRecord(db, uid) {
