@@ -95,6 +95,9 @@ td.k{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
       <h2>Yönetim — anahtar üret</h2>
       <p id="keyState" class="muted"></p>
       <button id="initB" class="primary" hidden>İmza anahtarını oluştur (bir kez)</button>
+      <details id="pkBox" hidden style="margin:0 0 14px"><summary class="muted" style="cursor:pointer">Açık anahtarı göster (plugin bununla derlenir; gizli değildir)</summary>
+        <textarea id="pk" readonly spellcheck="false" style="min-height:90px;margin-top:8px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace"></textarea>
+        <button id="pkCopy" class="small" style="margin-top:6px">Kopyala</button></details>
       <div id="createBox" hidden>
         <label for="owners">Öğrenciler (her satıra bir öğrenci: Ad Soyad, e-posta)</label>
         <textarea id="owners" placeholder="Ayşe Yılmaz, ayse@ornek.com&#10;Mehmet Demir, mehmet@ornek.com" spellcheck="false"></textarea>
@@ -192,8 +195,9 @@ async function loadAdmin() {
   show('admin', true);
   try {
     const pk = ((await fn('pluginLicenceAdmin')({action: 'publicKey'})).data || {}).modulus;
-    if (!pk) { $('keyState').textContent = 'İmza anahtarı henüz oluşturulmadı. Bir kez oluşturulur ve sunucuda kalır; plugin bununla eşleşen açık anahtarla derlenir.'; show('initB', true); show('createBox', false); return; }
+    if (!pk) { show('pkBox', false); $('keyState').textContent = 'İmza anahtarı henüz oluşturulmadı. Bir kez oluşturulur ve sunucuda kalır; plugin bununla eşleşen açık anahtarla derlenir.'; show('initB', true); show('createBox', false); return; }
     $('keyState').textContent = 'İmza anahtarı hazır (açık anahtar ' + pk.slice(0, 16) + '…).';
+    $('pk').value = pk; show('pkBox', true);
     show('initB', false); show('createBox', true);
     await loadList();
   } catch (e) { say(errText(e), 'bad'); }
@@ -219,6 +223,7 @@ $('createB').addEventListener('click', async () => {
   } catch (e) { say(errText(e), 'bad'); }
   $('createB').disabled = false;
 });
+$('pkCopy').addEventListener('click', () => copy($('pk').value, $('pkCopy')));
 $('reloadB').addEventListener('click', () => loadList().catch((e) => say(errText(e), 'bad')));
 $('googleB').addEventListener('click', () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch((e) => window.alert(errText(e))));
 $('outB').addEventListener('click', () => auth.signOut());
