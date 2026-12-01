@@ -78,6 +78,16 @@ test("deneme sınırı", () => {
   assert.ok(L.rateStep(s, t0 + L.RATE_WINDOW_MS + 1).allowed, "pencere bitince yeniden açılır");
 });
 
+test("öğrenci kuralı", () => {
+  assert.ok(L.isPaidStudent({payment_confirmed: true, lesson_type: "monthly"}));
+  assert.ok(L.isPaidStudent({payment_confirmed: true, lesson_type: "subscription"}));
+  assert.ok(L.isPaidStudent({payment_confirmed: true, lesson_type: "single"}));
+  assert.ok(!L.isPaidStudent({payment_confirmed: true, lesson_type: "trial"}), "deneme dersi öğrenci sayılmaz");
+  assert.ok(!L.isPaidStudent({payment_confirmed: false, lesson_type: "monthly"}), "ödemesi onaylanmamış");
+  assert.ok(!L.isPaidStudent({lesson_type: "monthly"}));
+  assert.ok(!L.isPaidStudent(null));
+});
+
 test("indirme bileti", () => {
   const secret = L.ticketSecret("ozel-anahtar");
   const t = L.makeTicket({u: "uid1", p: "phaseforge", f: "mac", e: 2000}, secret);
@@ -169,9 +179,31 @@ withDb("uçtan uca: anahtar üret → etkinleştir → başka bilgisayar reddi �
   const mineM = await L.mine(db, {uid: "uid-m", token: {email: "mehmet@example.com", email_verified: true}}, "https://x/d");
   assert.deepEqual(mineM.licences.map((x) => x.key), [k2]);
   const unverified = await L.mine(db, {uid: "uid-x", token: {email: "mehmet@example.com", email_verified: false}}, "https://x/d");
-  assert.deepEqual(unverified, {licences: [], downloads: []}, "doğrulanmamış e-posta başkasının anahtarını göremez");
+  assert.deepEqual(unverified, {eligible: false, licences: [], downloads: []}, "doğrulanmamış e-posta başkasının anahtarını göremez");
   const stranger = await L.mine(db, {uid: "uid-y", token: {email: "biri@example.com", email_verified: true}}, "https://x/d");
-  assert.deepEqual(stranger, {licences: [], downloads: []});
+  assert.deepEqual(stranger, {eligible: false, licences: [], downloads: []});
+  // öğrencinin kendi anahtarını alması
+  await db.collection("reservations").doc("uid-ogr").set({payment_confirmed: true, lesson_type: "monthly", student_name: "Zeynep Kaya"});
+  await db.collection("reservations").doc("uid-deneme").set({payment_confirmed: false, lesson_type: "trial"});
+  const ogr = {uid: "uid-ogr", token: {email: "Zeynep@Example.com", email_verified: true}};
+  assert.deepEqual((await L.mine(db, ogr, "https://x/d")).eligible, true, "öğrenci, anahtarı yokken de hak sahibi görünür");
+  assert.equal((await L.mine(db, ogr, "https://x/d")).downloads.length, 0, "anahtar almadan indirme yok");
+  const both = await Promise.all([L.claim(db, ogr), L.claim(db, ogr)]);
+  const got = both.filter((r) => r.ok);
+  assert.ok(got.length >= 1 && new Set(got.map((r) => r.key)).size === 1, "aynı anda iki istek tek anahtar üretir");
+  const again2 = await L.claim(db, ogr);
+  assert.ok(again2.ok && !again2.created && again2.key === got[0].key, "ikinci kez almak aynı anahtarı verir");
+  const mineO = await L.mine(db, ogr, "https://x/d");
+  assert.deepEqual(mineO.licences.map((x) => x.key), [again2.key]);
+  assert.equal(mineO.downloads.length, 2);
+  const row = (await L.adminAction(db, {action: "list"})).items.find((x) => x.key === again2.key);
+  assert.ok(row.owner_name === "Zeynep Kaya" && row.owner_email === "zeynep@example.com");
+  assert.deepEqual(await L.claim(db, {uid: "uid-deneme", token: {}}), {ok: false, code: "not_student"}, "deneme dersi alan alamaz");
+  assert.deepEqual(await L.claim(db, {uid: "uid-hic", token: {}}), {ok: false, code: "not_student"}, "rezervasyonu olmayan alamaz");
+  assert.equal((await L.mine(db, {uid: "uid-deneme", token: {}}, "https://x/d")).eligible, false);
+  await L.adminAction(db, {action: "revoke", key: again2.key});
+  assert.deepEqual(await L.claim(db, ogr), {ok: false, code: "revoked"}, "iptal edilen öğrenci yenisini alamaz");
+
   await L.adminAction(db, {action: "revoke", key: k2});
-  assert.deepEqual(await L.mine(db, {uid: "uid-m", token: {email: "mehmet@example.com", email_verified: true}}, "https://x/d"), {licences: [], downloads: []}, "iptal edilen anahtar indirme hakkı vermez");
+  assert.deepEqual(await L.mine(db, {uid: "uid-m", token: {email: "mehmet@example.com", email_verified: true}}, "https://x/d"), {eligible: false, licences: [], downloads: []}, "iptal edilen anahtar indirme hakkı vermez");
 });

@@ -8,8 +8,9 @@
 //     içine gömülü açık anahtarla doğrular ve o bilgisayarda internetsiz çalışır.
 //   pluginLicenceAdmin (callable, yalnız admin): anahtar üretir, listeler, sıfırlar (başka
 //     bilgisayara geçiş), iptal eder / geri açar; imza anahtarını ilk kez üretir ("init").
-//   pluginLicenceMine (callable, giriş yapmış öğrenci): öğrencinin kendi anahtar(lar)ını ve
-//     indirme bağlantılarını döner. Anahtarı olmayan hiçbir şey göremez.
+//   pluginLicenceMine (callable, giriş yapmış öğrenci): öğrencinin kendi anahtar(lar)ını, indirme
+//     bağlantılarını ve öğrenci olup olmadığını (eligible) döner. Anahtarı olmayan indirme göremez.
+//   pluginClaim (callable): ödemesi onaylı öğrenci kendi anahtarını alır (bir kez; uid'ine bağlanır).
 //   pluginDownload (HTTP): pluginLicenceMine'ın verdiği kısa ömürlü imzalı biletle kurulum
 //     dosyasını depolama alanından (Storage, plugin/…) aktarır. Bilet yoksa dosya inmez.
 //
@@ -19,6 +20,7 @@
 //                           activated_at, last_seen_at, os, version, activations, resets
 //   plugin_secrets/{product}  private_key (PEM), modulus (hex), created_at
 //   plugin_rate/{ipHash}      count, window_start  (deneme sınırı)
+//   plugin_claims/{uid}       key, at  (öğrencinin kendi aldığı anahtar; ikinci anahtarı önler)
 //
 // İmza: RSASSA-PKCS1-v1_5 / SHA-256, 2048 bit. Özel anahtar sunucuda üretilir ve hiç dışarı
 // çıkmaz; plugin yalnız açık anahtarı (modulus) bilir. Token metni:
@@ -372,6 +374,69 @@ const pluginLicenceAdmin = onCall(
     },
 );
 
+// ───────────────────────────── öğrenci mi?
+// Dersi satın almış öğrenci: reservations/{uid} var, deneme dersi değil ve ödemesi onaylı (havale onayı ya da
+// App Store aboneliği — appstore.js aboneliği payment_confirmed: true yazar). Paket bitse de hak kalır.
+function isPaidStudent(res) {
+  return !!(res && res.payment_confirmed === true && res.lesson_type && res.lesson_type !== "trial");
+}
+
+async function studentRecord(db, uid) {
+  const snap = await db.collection("reservations").doc(uid).get();
+  return snap.exists ? snap.data() : null;
+}
+
+// Öğrencinin kendi anahtarını alması: öğrenciyse ve henüz anahtarı yoksa bir anahtar üretip uid'ine bağlar.
+// plugin_claims/{uid} kilidi aynı anda iki çağrının iki anahtar üretmesini önler.
+async function claim(db, auth) {
+  const uid = auth.uid;
+  const res = await studentRecord(db, uid);
+  if (!isPaidStudent(res)) return {ok: false, code: "not_student"};
+  const col = db.collection("plugin_licences");
+  const own = await col.where("owner_uid", "==", uid).limit(5).get();
+  if (!own.empty) {
+    const live = own.docs.find((d) => d.data().revoked !== true);
+    return live ? {ok: true, key: live.id, created: false} : {ok: false, code: "revoked"};
+  }
+  const lockRef = db.collection("plugin_claims").doc(uid);
+  try {
+    await lockRef.create({at: FieldValue.serverTimestamp()});
+  } catch (e) {
+    if (e.code === 6) return {ok: false, code: "busy"}; // ALREADY_EXISTS: aynı anda ikinci istek
+    throw e;
+  }
+  const email = auth.token && auth.token.email_verified === true ? String(auth.token.email || "").toLowerCase() : "";
+  const doc = {
+    product: "phaseforge",
+    owner_name: cleanText(res.student_name || (auth.token && auth.token.name) || "", 80),
+    owner_email: cleanText(email || res.student_email || "", 120).toLowerCase(),
+    owner_uid: uid,
+    note: "öğrenci kendisi aldı",
+    revoked: false, machine: null, activations: 0, resets: 0,
+    created_at: FieldValue.serverTimestamp(),
+  };
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const k = newKey();
+    try {
+      await col.doc(k).create(doc);
+      await lockRef.set({key: k}, {merge: true});
+      return {ok: true, key: k, created: true};
+    } catch (e) {
+      if (e.code !== 6) throw e;
+    }
+  }
+  await lockRef.delete();
+  throw new HttpsError("internal", "Anahtar üretilemedi");
+}
+
+const pluginClaim = onCall(
+    {region: "europe-west1", maxInstances: 5},
+    async (request) => {
+      if (!request.auth) throw new HttpsError("unauthenticated", "Giriş gerekli");
+      return claim(getFirestore(), request.auth);
+    },
+);
+
 // ───────────────────────────── pluginLicenceMine (callable, öğrenci)
 
 async function mine(db, auth, baseUrl) {
@@ -395,6 +460,7 @@ async function mine(db, auth, baseUrl) {
       bound: !!d.machine, os: d.os || "",
     });
   });
+  const eligible = licences.length > 0 || isPaidStudent(await studentRecord(db, auth.uid));
   const downloads = [];
   for (const product of products) {
     const secret = await loadSecret(db, product);
@@ -406,7 +472,7 @@ async function mine(db, auth, baseUrl) {
       downloads.push({product, os, label: list[os].label, url: baseUrl + "?t=" + encodeURIComponent(ticket)});
     }
   }
-  return {licences, downloads};
+  return {eligible, licences, downloads};
 }
 
 const pluginLicenceMine = onCall(
@@ -464,12 +530,12 @@ const pluginDownload = onRequest(
 );
 
 module.exports = {
-  pluginActivate, pluginLicenceAdmin, pluginLicenceMine, pluginDownload, setAdminCheck,
+  pluginActivate, pluginLicenceAdmin, pluginLicenceMine, pluginDownload, pluginClaim, setAdminCheck,
   // sınama için
   _test: {
     normaliseKey, newKey, isMachineId, keyId, signToken, verifyToken, newKeyPair, modulusOf,
     decideActivation, rateStep, makeTicket, readTicket, ticketSecret, cleanText,
-    activate, adminAction, mine, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
+    activate, adminAction, mine, claim, isPaidStudent, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
     resetCache: () => {
       cachedSecret = null;
     },

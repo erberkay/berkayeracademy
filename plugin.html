@@ -53,7 +53,7 @@ td.k{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
   </header>
 
   <h1>PHASEFORGE</h1>
-  <p>Kick ile bası birbirine oturtan plugin. Derse kayıtlı öğrencilere verilir; her öğrencinin kendi seri anahtarı vardır ve anahtar tek bilgisayarda çalışır.</p>
+  <p>Kick ile bası birbirine oturtan plugin: kick vurduğunda basın yalnız çakışan bölgesini kısar, faz uyumsuzluğunu düzeltir. Berkay Er Academy öğrencilerine özel; her öğrencinin kendi seri anahtarı vardır ve anahtar tek bilgisayarda çalışır.</p>
 
   <section id="loading" class="card"><p style="margin:0">Yükleniyor…</p></section>
 
@@ -64,8 +64,16 @@ td.k{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
   </section>
 
   <section id="none" class="card" hidden>
-    <h2>Bu hesaba tanımlı bir anahtar yok</h2>
-    <p>PHASEFORGE dersi satın alan öğrencilere verilir. Dersi aldıysan ve burada anahtarını görmüyorsan Berkay'a yaz; hesabının e-posta adresini de belirt.</p>
+    <h2>Yalnız öğrencilere</h2>
+    <p>PHASEFORGE, Berkay Er Academy'de ders alan öğrencilere verilir. Ders aldıysan ve burada anahtarını göremiyorsan derse kayıtlı olduğun hesapla girdiğinden emin ol ya da Berkay'a yaz.</p>
+    <a class="btn" href="/booking">Derslere göz at</a>
+  </section>
+
+  <section id="claim" class="card" hidden>
+    <h2>Anahtarını al</h2>
+    <p>Öğrenci olduğun için PHASEFORGE senin. Düğmeye bas, sana özel seri anahtarın oluşsun; indirme bağlantıları da açılır.</p>
+    <button id="claimB" class="primary">Anahtarımı al</button>
+    <p id="claimMsg" class="muted" role="status" aria-live="polite" style="margin-top:10px"></p>
   </section>
 
   <section id="mine" hidden>
@@ -158,8 +166,20 @@ async function loadMine() {
   const dl = $('downloads'); dl.replaceChildren();
   (res.downloads || []).forEach((d) => { const a = el('a', 'btn primary', d.label); a.href = d.url; a.rel = 'noopener'; dl.append(a); });
   const has = (res.licences || []).length > 0;
-  show('mine', has); show('none', !has && !isAdmin);
+  show('mine', has); show('claim', !has && res.eligible === true); show('none', !has && res.eligible !== true && !isAdmin);
 }
+$('claimB').addEventListener('click', async () => {
+  $('claimB').disabled = true; $('claimMsg').textContent = 'Anahtarın hazırlanıyor…';
+  try {
+    const r = (await fn('pluginClaim')()).data || {};
+    if (r.ok) { $('claimMsg').textContent = ''; await loadMine(); }
+    else {
+      $('claimMsg').textContent = r.code === 'revoked' ? 'Anahtarın iptal edilmiş. Berkay\'a yaz.'
+        : r.code === 'busy' ? 'Anahtarın az önce oluşturuldu; sayfayı yenile.' : 'Bu hesap öğrenci görünmüyor. Berkay\'a yaz.';
+      $('claimB').disabled = false;
+    }
+  } catch (e) { $('claimMsg').textContent = errText(e); $('claimB').disabled = false; }
+});
 
 function statusTag(it) {
   if (it.revoked) return el('span', 'tag bad', 'İptal');
@@ -229,7 +249,7 @@ $('googleB').addEventListener('click', () => auth.signInWithPopup(new firebase.a
 $('outB').addEventListener('click', () => auth.signOut());
 
 auth.onAuthStateChanged(async (user) => {
-  ['loading', 'signedOut', 'none', 'mine', 'admin'].forEach((id) => show(id, false));
+  ['loading', 'signedOut', 'none', 'claim', 'mine', 'admin'].forEach((id) => show(id, false));
   show('outB', !!user); $('who').textContent = user ? (user.email || '') : '';
   if (!user) { show('signedOut', true); return; }
   show('loading', true);

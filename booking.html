@@ -601,6 +601,10 @@
     /* Yan sütun kartları (≤1024 akordeon) */
     .bk-card { display:flex; flex-direction:column; gap:16px; padding:28px; border-radius:var(--r-24); background:var(--surface); border:1px solid var(--line); }
     .bk-card-h { margin:0; font-family:var(--ff-disp); font-weight:400; font-size:30px; line-height:1.05; color:var(--fg); }
+    .bk-pf .bk-card-h { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .bk-pf-badge { font-family:var(--ff-body, inherit); font-size:12px; letter-spacing:.02em; }
+    .bk-pf-desc { margin:0; color:var(--fg-2, var(--fg)); }
+    .bk-pf-btn { align-self:flex-start; }
     .bk-card .be-empty p { margin:0; }
     .bk-res { border-radius:var(--r-20); background:var(--surface-0); border:1px solid var(--line); transition:border-color var(--dur), background var(--dur); }
     .bk-res--link:hover { border-color:rgba(232,184,75,.4); background:var(--surface-hi); }
@@ -2154,6 +2158,13 @@
           <svg class="be-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
           <p data-i18n="bks_sched_empty">Talebin onaylandığında derslerin burada görünecek.</p>
         </div>
+      </section>
+
+      <!-- PHASEFORGE: yalnız ödemesi onaylı öğrencilere (pluginLicenceMine → eligible); functions/plugin-licence.js -->
+      <section class="bk-card bk-pf" id="bkPfCard" hidden aria-labelledby="bkPfH">
+        <h2 class="bk-card-h" id="bkPfH">PHASEFORGE <span class="badge bk-pf-badge" id="bkPfBadge">Öğrencilere özel</span></h2>
+        <p class="bk-pf-desc" id="bkPfDesc">Kick ile bası birbirine oturtan plugin. Mac ve Windows; seri anahtarın sana özel.</p>
+        <a class="btn btn-sm bk-pf-btn" id="bkPfBtn" href="/plugin">Anahtarını al ve indir →</a>
       </section>
 
       <details class="bk-res bk-res--link" data-bk-res open>
@@ -7212,6 +7223,24 @@ function bkLoadAdmin() {
   });
   return _bkAdminLoad;
 }
+// PHASEFORGE kartı: sunucu "öğrenci" derse (ödemesi onaylı, deneme dersi değil) görünür; başkasına hiç görünmez.
+let _bkPfFor = null;
+async function bkPfCheck(user) {
+  const card = document.getElementById('bkPfCard'); if (!card) return;
+  card.hidden = true; _bkPfFor = user.uid;
+  try {
+    const r = (await firebase.app().functions('europe-west1').httpsCallable('pluginLicenceMine')()).data || {};
+    if (_bkPfFor !== user.uid || !_user || _user.uid !== user.uid) return;
+    const en = window._i18n?.getLang() === 'en';
+    const has = (r.licences || []).length > 0;
+    document.getElementById('bkPfBadge').textContent = en ? 'Students only' : 'Öğrencilere özel';
+    document.getElementById('bkPfDesc').textContent = en ? 'The plugin that makes kick and bass sit together. Mac and Windows; your serial key is personal.'
+      : 'Kick ile bası birbirine oturtan plugin. Mac ve Windows; seri anahtarın sana özel.';
+    document.getElementById('bkPfBtn').textContent = has ? (en ? 'Your key and downloads →' : 'Anahtarın ve indirme →') : (en ? 'Get your key and download →' : 'Anahtarını al ve indir →');
+    card.hidden = r.eligible !== true;
+  } catch (e) { /* kart gizli kalır */ }
+}
+
 async function loadUserState(user) {
   if (!user) { bkStopStudentListeners(); if (typeof admStopListeners === 'function') admStopListeners(); _campaignsReq = null; showView('view-signin'); return; }
   if (user.email === ADMIN_EMAIL) {
@@ -7220,6 +7249,7 @@ async function loadUserState(user) {
     renderAdminPanel(); return;
   }
   _bkPostTrial = false;
+  bkPfCheck(user);
   loadCampaigns(); // kampanyalar erken okunur (talep formu / bekleme özeti aynı isteği bekler)
   bkLoadBank();    // ödeme hesabı — ödeme kutusu çizilmeden önce beklenir
 

@@ -1938,6 +1938,7 @@ exports.pluginActivate = pluginLicence.pluginActivate;
 exports.pluginLicenceAdmin = pluginLicence.pluginLicenceAdmin;
 exports.pluginLicenceMine = pluginLicence.pluginLicenceMine;
 exports.pluginDownload = pluginLicence.pluginDownload;
+exports.pluginClaim = pluginLicence.pluginClaim;
 
 exports.verifyAppStorePurchase = appstore.verifyAppStorePurchase;
 exports.verifyLabPurchase = appstore.verifyLabPurchase;
