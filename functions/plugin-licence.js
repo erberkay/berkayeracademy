@@ -290,6 +290,8 @@ function publicView(key, d) {
     created_at: ts(d.created_at),
     activated_at: ts(d.activated_at),
     last_seen_at: ts(d.last_seen_at),
+    reset_requested_at: ts(d.reset_requested_at),
+    reset_reason: d.reset_reason || "",
   };
 }
 
@@ -350,7 +352,9 @@ async function adminAction(db, data) {
   if (action === "list") {
     const snap = await col.where("product", "==", product).limit(2000).get();
     const items = snap.docs.map((d) => publicView(d.id, d.data()));
-    items.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    // sıfırlama isteyenler en üstte
+    items.sort((a, b) => ((b.reset_requested_at ? 1 : 0) - (a.reset_requested_at ? 1 : 0)) ||
+      ((b.created_at || 0) - (a.created_at || 0)));
     return {items};
   }
 
@@ -361,7 +365,8 @@ async function adminAction(db, data) {
   if (!snap.exists) throw new HttpsError("not-found", "Anahtar yok");
 
   if (action === "reset") { // başka bilgisayara geçiş: bağı çöz
-    await ref.update({machine: null, resets: FieldValue.increment(1), reset_at: FieldValue.serverTimestamp()});
+    await ref.update({machine: null, resets: FieldValue.increment(1), reset_at: FieldValue.serverTimestamp(),
+      reset_requested_at: null, reset_reason: ""});
   } else if (action === "revoke") {
     await ref.update({revoked: true, revoked_at: FieldValue.serverTimestamp()});
   } else if (action === "restore") {
@@ -474,7 +479,7 @@ async function mine(db, auth, baseUrl) {
     products.add(d.product);
     licences.push({
       key, product: d.product, product_name: (PRODUCTS[d.product] || {}).name || d.product,
-      bound: !!d.machine, os: d.os || "",
+      bound: !!d.machine, os: d.os || "", reset_requested: !!d.reset_requested_at,
     });
   });
   const eligible = licences.length > 0 || isPaidStudent(await studentRecord(db, auth.uid));
@@ -584,6 +589,8 @@ async function order(db, auth, data) {
     return res.ok ? {ok: true, order: publicOrder(Object.assign({}, res.order, {status: "paid"}))} : res;
   }
 
+  if (action === "reset_request") return resetRequest(db, auth, data);
+
   if (action === "cancel") {
     const snap = await ref.get();
     if (!snap.exists || snap.data().status !== "pending") return {ok: false, code: "no_order"};
@@ -592,6 +599,37 @@ async function order(db, auth, data) {
   }
 
   throw new HttpsError("invalid-argument", "Bilinmeyen işlem");
+}
+
+// Sahibi bilgisayar değiştirince sıfırlama ister; admin /plugin'de "Sıfırla" ile onaylar (bağ çözülür).
+// Sahiplik: anahtar uid'ine bağlı ya da doğrulanmış e-postası anahtardaki e-postayla aynı.
+async function resetRequest(db, auth, data) {
+  const key = normaliseKey(data && data.key);
+  if (!key) return {ok: false, code: "invalid"};
+  const ref = db.collection("plugin_licences").doc(key);
+  const email = auth.token && auth.token.email_verified === true ? String(auth.token.email || "").toLowerCase() : "";
+  const res = await db.runTransaction(async (t) => {
+    const snap = await t.get(ref);
+    if (!snap.exists) return {ok: false, code: "invalid"};
+    const d = snap.data();
+    const owner = d.owner_uid === auth.uid || (!!email && d.owner_email === email);
+    if (!owner) return {ok: false, code: "invalid"};
+    if (d.revoked === true) return {ok: false, code: "revoked"};
+    if (!d.machine) return {ok: false, code: "not_bound"};
+    if (d.reset_requested_at) return {ok: true, first: false, d};
+    t.update(ref, {reset_requested_at: FieldValue.serverTimestamp(), reset_reason: cleanText(data && data.reason, 200)});
+    return {ok: true, first: true, d};
+  });
+  if (res.ok && res.first) {
+    const d = res.d;
+    await notify({to: "admin", subject: `PHASEFORGE sıfırlama isteği: ${d.owner_name || d.owner_email || key}`,
+      text: `${d.owner_name || "—"}${d.owner_email ? " (" + d.owner_email + ")" : ""} bilgisayar değiştirdiğini söyleyip anahtarının sıfırlanmasını istiyor.\n\n` +
+        `Anahtar: ${key}\nŞu anki bilgisayar: ${d.os || "bilinmiyor"}\nSıfırlama sayısı: ${d.resets || 0}\n` +
+        `${cleanText(data && data.reason, 200) ? "Not: " + cleanText(data && data.reason, 200) + "\n" : ""}\n` +
+        `Onaylamak için /plugin'de anahtarın yanındaki "Sıfırla"ya bas:\nhttps://berkayeracademy.com/plugin`})
+        .catch((e) => console.error("plugin reset notify", e));
+  }
+  return res.ok ? {ok: true} : {ok: false, code: res.code};
 }
 
 // Admin: siparişi onayla → alıcıya anahtar üret (uid'ine bağlı) ya da reddet.
@@ -704,7 +742,7 @@ module.exports = {
     normaliseKey, newKey, isMachineId, keyId, signToken, verifyToken, newKeyPair, modulusOf,
     decideActivation, rateStep, makeTicket, readTicket, ticketSecret, cleanText,
     activate, adminAction, mine, claim, isPaidStudent, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
-    order, orderAdmin, newOrderRef, PRICES,
+    order, orderAdmin, newOrderRef, PRICES, resetRequest,
     resetCache: () => {
       cachedSecret = null;
     },

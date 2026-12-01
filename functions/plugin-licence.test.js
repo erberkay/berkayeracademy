@@ -276,3 +276,29 @@ withDb("satın alma: sipariş → ödedim → admin onayı → anahtar ve indirm
   assert.ok((await L.order(db, other, {action: "cancel"})).ok);
   assert.equal((await L.order(db, other, {action: "status"})).order, null);
 });
+
+withDb("bilgisayar değişimi: sahibi sıfırlama ister, admin sıfırlar", async () => {
+  const {initializeApp, getApps} = require("firebase-admin/app");
+  const {getFirestore} = require("firebase-admin/firestore");
+  if (!getApps().length) initializeApp({projectId: process.env.GCLOUD_PROJECT || "demo-plugin"});
+  const db = getFirestore();
+  L.resetCache();
+  await L.adminAction(db, {action: "init"});
+  const made = await L.adminAction(db, {action: "create", owners: [{name: "Sıfır Deneme", email: "sifir@example.com", uid: "uid-sifir"}]});
+  const key = made.created[0].key;
+  const me = {uid: "uid-sifir", token: {}};
+  assert.deepEqual(await L.order(db, me, {action: "reset_request", key}), {ok: false, code: "not_bound"}, "bağlı değilken istek gerekmez");
+  assert.ok((await L.activate(db, {key, machine: M1, product: "phaseforge"}, "6.6.6.6")).ok);
+  assert.deepEqual(await L.order(db, {uid: "uid-baska", token: {email: "x@example.com", email_verified: true}}, {action: "reset_request", key}), {ok: false, code: "invalid"}, "başkası isteyemez");
+  assert.deepEqual(await L.order(db, me, {action: "reset_request", key, reason: "Yeni Mac"}), {ok: true});
+  assert.deepEqual(await L.order(db, me, {action: "reset_request", key}), {ok: true}, "ikinci istek zararsız");
+  assert.equal((await L.mine(db, me, "https://x/d")).licences[0].reset_requested, true);
+  let row = (await L.adminAction(db, {action: "list"})).items[0];
+  assert.ok(row.key === key && row.reset_requested_at && row.reset_reason === "Yeni Mac", "istek listede en üstte");
+  // istek tek başına bağı çözmez
+  assert.deepEqual(await L.activate(db, {key, machine: M2, product: "phaseforge"}, "6.6.6.6"), {ok: false, code: "used"});
+  await L.adminAction(db, {action: "reset", key});
+  row = (await L.adminAction(db, {action: "list"})).items.find((x) => x.key === key);
+  assert.ok(!row.reset_requested_at && !row.bound);
+  assert.ok((await L.activate(db, {key, machine: M2, product: "phaseforge"}, "6.6.6.6")).ok);
+});
