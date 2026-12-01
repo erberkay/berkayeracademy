@@ -207,3 +207,72 @@ withDb("uçtan uca: anahtar üret → etkinleştir → başka bilgisayar reddi �
   await L.adminAction(db, {action: "revoke", key: k2});
   assert.deepEqual(await L.mine(db, {uid: "uid-m", token: {email: "mehmet@example.com", email_verified: true}}, "https://x/d"), {eligible: false, licences: [], downloads: []}, "iptal edilen anahtar indirme hakkı vermez");
 });
+
+test("sipariş referansı biçimi", () => {
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const r = L.newOrderRef();
+    assert.match(r, /^PF[0-9A-HJKMNP-TV-Z]{6}$/);
+    seen.add(r);
+  }
+  assert.ok(seen.size > 190);
+  assert.ok(L.PRICES.phaseforge.amount > 0 && L.PRICES.phaseforge.list >= L.PRICES.phaseforge.amount);
+});
+
+withDb("satın alma: sipariş → ödedim → admin onayı → anahtar ve indirme", async () => {
+  const {initializeApp, getApps} = require("firebase-admin/app");
+  const {getFirestore} = require("firebase-admin/firestore");
+  if (!getApps().length) initializeApp({projectId: process.env.GCLOUD_PROJECT || "demo-plugin"});
+  const db = getFirestore();
+  L.resetCache();
+  await L.adminAction(db, {action: "init"});
+  const buyer = {uid: "uid-alici", token: {email: "Alici@Example.com", email_verified: true}};
+
+  const st0 = await L.order(db, buyer, {action: "status"});
+  assert.equal(st0.order, null);
+  assert.equal(st0.price.amount, L.PRICES.phaseforge.amount);
+  assert.deepEqual(await L.order(db, buyer, {action: "create", name: "x"}), {ok: false, code: "name"});
+  const c1 = await L.order(db, buyer, {action: "create", name: "Ali Veli", amount: 1});
+  assert.ok(c1.ok && c1.created && c1.order.status === "pending");
+  assert.equal(c1.order.amount, L.PRICES.phaseforge.amount, "tutarı istemci belirleyemez");
+  const c2 = await L.order(db, buyer, {action: "create", name: "Başka Ad"});
+  assert.ok(c2.ok && !c2.created && c2.order.ref === c1.order.ref, "açık sipariş varken yenisi açılmaz");
+  assert.equal((await L.mine(db, buyer, "https://x/d")).downloads.length, 0, "ödeme onaylanmadan indirme yok");
+
+  // ödenmeden de admin onaylayabilir ama önce ödedim akışı
+  const p1 = await L.order(db, buyer, {action: "paid"});
+  assert.ok(p1.ok && p1.order.status === "paid");
+  assert.ok((await L.order(db, buyer, {action: "paid"})).ok, "ikinci bildirim zararsız");
+  assert.deepEqual(await L.order(db, buyer, {action: "cancel"}), {ok: false, code: "no_order"}, "ödendi bildirilen sipariş iptal edilemez");
+
+  const list = (await L.orderAdmin(db, {action: "orders"})).items;
+  assert.equal(list[0].uid, "uid-alici");
+  assert.equal(list[0].status, "paid");
+
+  const a1 = await L.orderAdmin(db, {action: "approve", uid: "uid-alici"});
+  assert.ok(a1.ok && /^PF-/.test(a1.key));
+  const a2 = await L.orderAdmin(db, {action: "approve", uid: "uid-alici"});
+  assert.equal(a2.key, a1.key, "iki kez onay iki anahtar üretmez");
+  const m = await L.mine(db, buyer, "https://x/d");
+  assert.deepEqual(m.licences.map((x) => x.key), [a1.key]);
+  assert.equal(m.downloads.length, 2);
+  assert.deepEqual(await L.order(db, buyer, {action: "create", name: "Ali Veli"}), {ok: false, code: "owned"});
+  // satın alınan anahtar da tek bilgisayarda
+  const act = await L.activate(db, {key: a1.key, machine: M1, product: "phaseforge"}, "7.7.7.7");
+  assert.ok(act.ok, JSON.stringify(act));
+  assert.deepEqual(await L.activate(db, {key: a1.key, machine: M2, product: "phaseforge"}, "7.7.7.7"), {ok: false, code: "used"});
+
+  // öğrenci satın almaz; red edilen sipariş yeniden açılabilir
+  await db.collection("reservations").doc("uid-ogr2").set({payment_confirmed: true, lesson_type: "package"});
+  assert.deepEqual(await L.order(db, {uid: "uid-ogr2", token: {}}, {action: "create", name: "Öğrenci Bir"}), {ok: false, code: "student"});
+  const other = {uid: "uid-red", token: {}};
+  assert.ok((await L.order(db, other, {action: "create", name: "Red Edilen"})).ok);
+  assert.ok((await L.orderAdmin(db, {action: "reject", uid: "uid-red", reason: "Ödeme gelmedi"})).ok);
+  const st = await L.order(db, other, {action: "status"});
+  assert.ok(st.order.status === "rejected" && st.order.reject_reason === "Ödeme gelmedi");
+  assert.deepEqual(await L.orderAdmin(db, {action: "approve", uid: "uid-red"}), {ok: false, code: "closed"});
+  const again = await L.order(db, other, {action: "create", name: "Red Edilen"});
+  assert.ok(again.ok && again.created && again.order.ref !== st.order.ref);
+  assert.ok((await L.order(db, other, {action: "cancel"})).ok);
+  assert.equal((await L.order(db, other, {action: "status"})).order, null);
+});

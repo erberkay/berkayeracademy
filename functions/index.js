@@ -1934,11 +1934,16 @@ const appstore = require("./appstore");
 // Plugin lisansı (PHASEFORGE): seri anahtarı, tek bilgisayar — functions/plugin-licence.js
 const pluginLicence = require("./plugin-licence");
 pluginLicence.setAdminCheck(isAdminAuth);
+pluginLicence.setNotifier(({to, subject, text}) => transporter.sendMail({
+  from: `"Berkay Er Academy" <berkayer032@gmail.com>`,
+  to: to === "admin" ? ADMIN_EMAIL : to, subject, text,
+}));
 exports.pluginActivate = pluginLicence.pluginActivate;
 exports.pluginLicenceAdmin = pluginLicence.pluginLicenceAdmin;
 exports.pluginLicenceMine = pluginLicence.pluginLicenceMine;
 exports.pluginDownload = pluginLicence.pluginDownload;
 exports.pluginClaim = pluginLicence.pluginClaim;
+exports.pluginOrder = pluginLicence.pluginOrder;
 
 exports.verifyAppStorePurchase = appstore.verifyAppStorePurchase;
 exports.verifyLabPurchase = appstore.verifyLabPurchase;

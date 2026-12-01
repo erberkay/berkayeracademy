@@ -8,6 +8,7 @@
     nav_forum:      { tr: 'Forum',       en: 'Forum' },
     nav_members:    { tr: 'Üyeler',      en: 'Members' },
     nav_lab:        { tr: 'Lab',         en: 'Lab' },
+    nav_plugin:     { tr: 'Plugin',      en: 'Plugin' },
     nav_studio3d:   { tr: 'Berkeal Studio Room 3D', en: 'Berkeal Studio Room 3D' },
     s3d_title:      { tr: 'Berkeal Studio Room 3D', en: 'Berkeal Studio Room 3D' },
     s3d_sub:        { tr: 'Stüdyoyu gez: sürükleyerek etrafa bak, W A S D ile yürü.', en: 'Walk the studio: drag to look around, W A S D to move.' },

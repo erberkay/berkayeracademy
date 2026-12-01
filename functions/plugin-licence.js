@@ -13,6 +13,9 @@
 //   pluginClaim (callable): ödemesi onaylı öğrenci kendi anahtarını alır (bir kez; uid'ine bağlanır).
 //   pluginDownload (HTTP): pluginLicenceMine'ın verdiği kısa ömürlü imzalı biletle kurulum
 //     dosyasını depolama alanından (Storage, plugin/…) aktarır. Bilet yoksa dosya inmez.
+//   pluginOrder (callable, giriş yapmış herkes): öğrenci olmayanın satın alması. Havale/EFT ile:
+//     sipariş aç (tutarı SUNUCU belirler, referans kodu üretir) → "ödemeyi yaptım" → admin
+//     /plugin'de onaylar → anahtar alıcının uid'ine bağlanır, indirme açılır.
 //
 // Veri (yalnız Admin SDK; firestore.rules istemciye kapalı tutar):
 //   plugin_licences/{key}   product, owner_name, owner_email, owner_uid, note, created_at,
@@ -21,6 +24,8 @@
 //   plugin_secrets/{product}  private_key (PEM), modulus (hex), created_at
 //   plugin_rate/{ipHash}      count, window_start  (deneme sınırı)
 //   plugin_claims/{uid}       key, at  (öğrencinin kendi aldığı anahtar; ikinci anahtarı önler)
+//   plugin_orders/{uid}       product, ref, amount, list, currency, status (pending → paid →
+//                             approved | rejected), buyer_name, buyer_email, key, created_at, paid_at
 //
 // İmza: RSASSA-PKCS1-v1_5 / SHA-256, 2048 bit. Özel anahtar sunucuda üretilir ve hiç dışarı
 // çıkmaz; plugin yalnız açık anahtarı (modulus) bilir. Token metni:
@@ -34,6 +39,10 @@ const {getStorage} = require("firebase-admin/storage");
 
 const PRODUCTS = {
   phaseforge: {name: "PHASEFORGE"},
+};
+// Satış fiyatı (TL) YALNIZ burada; istemcinin gönderdiği tutara bakılmaz. list: üstü çizili normal fiyat.
+const PRICES = {
+  phaseforge: {amount: 1490, list: 1990, currency: "TRY"},
 };
 // Kurulum dosyaları: DOWNLOAD_BUCKET içinde plugin/<ürün>/<dosya>. Listede olmayan dosya indirilemez.
 // Ayrı ve herkese KAPALI bir kova (public access prevention açık; yalnız proje sahipleri ve bu
@@ -53,6 +62,11 @@ const TICKET_TTL_S = 15 * 60;
 
 // Admin denetimi index.js'teki isAdminAuth'tur (tek yerde dursun diye oradan verilir).
 let isAdminAuth = () => false;
+// Bildirim (e-posta) index.js'ten verilir: notify({to: "admin" | adres, subject, text}). Hata satışı durdurmaz.
+let notify = async () => {};
+function setNotifier(fn) {
+  if (typeof fn === "function") notify = fn;
+}
 function setAdminCheck(fn) {
   isAdminAuth = fn;
 }
@@ -366,11 +380,14 @@ async function adminAction(db, data) {
   return {item: publicView(key, (await ref.get()).data())};
 }
 
+const ORDER_ADMIN = new Set(["orders", "approve", "reject"]);
 const pluginLicenceAdmin = onCall(
     {region: "europe-west1", maxInstances: 3},
     async (request) => {
       if (!isAdminAuth(request.auth)) throw new HttpsError("permission-denied", "Yalnız admin");
-      return adminAction(getFirestore(), request.data || {});
+      const d = request.data || {};
+      if (ORDER_ADMIN.has(d.action)) return orderAdmin(getFirestore(), d);
+      return adminAction(getFirestore(), d);
     },
 );
 
@@ -484,6 +501,156 @@ const pluginLicenceMine = onCall(
     },
 );
 
+// ───────────────────────────── pluginOrder (callable) — havale ile satın alma
+
+const ORDER_OPEN = new Set(["pending", "paid"]);
+
+function newOrderRef(randomBytes) {
+  const b = (randomBytes || crypto.randomBytes)(6);
+  let out = "PF";
+  for (let i = 0; i < 6; i++) out += ALPHABET[b[i] % 32];
+  return out;
+}
+
+function msOf(ts) {
+  return ts && typeof ts.toMillis === "function" ? ts.toMillis() : null;
+}
+
+function publicOrder(d) {
+  if (!d) return null;
+  return {
+    ref: d.ref, product: d.product, amount: d.amount, list: d.list || null, currency: d.currency || "TRY",
+    status: d.status, buyer_name: d.buyer_name || "", reject_reason: d.reject_reason || "",
+    created_at: msOf(d.created_at), paid_at: msOf(d.paid_at),
+  };
+}
+
+async function liveLicenceOf(db, uid) {
+  const own = await db.collection("plugin_licences").where("owner_uid", "==", uid).limit(5).get();
+  const live = own.docs.find((d) => d.data().revoked !== true);
+  return live ? live.id : "";
+}
+
+async function order(db, auth, data) {
+  const uid = auth.uid;
+  const action = cleanText(data && data.action, 20) || "status";
+  const product = "phaseforge";
+  const price = PRICES[product];
+  const ref = db.collection("plugin_orders").doc(uid);
+
+  if (action === "status") {
+    const snap = await ref.get();
+    return {price: {amount: price.amount, list: price.list, currency: price.currency},
+      order: snap.exists ? publicOrder(snap.data()) : null};
+  }
+
+  if (action === "create") {
+    if (await liveLicenceOf(db, uid)) return {ok: false, code: "owned"};
+    if (isPaidStudent(await studentRecord(db, uid))) return {ok: false, code: "student"};
+    const name = cleanText(data && data.name, 80);
+    if (name.length < 3) return {ok: false, code: "name"};
+    const email = auth.token && auth.token.email_verified === true ? String(auth.token.email || "").toLowerCase() : "";
+    const out = await db.runTransaction(async (t) => {
+      const snap = await t.get(ref);
+      const cur = snap.exists ? snap.data() : null;
+      if (cur && ORDER_OPEN.has(cur.status)) return {ok: true, order: publicOrder(cur), created: false};
+      if (cur && cur.status === "approved") return {ok: false, code: "owned"};
+      const doc = {
+        uid, product, ref: newOrderRef(), amount: price.amount, list: price.list, currency: price.currency,
+        status: "pending", buyer_name: name, buyer_email: cleanText(email, 120),
+        created_at: FieldValue.serverTimestamp(), paid_at: null, key: null, reject_reason: "",
+      };
+      t.set(ref, doc);
+      return {ok: true, order: publicOrder(Object.assign({}, doc, {created_at: null})), created: true};
+    });
+    return out;
+  }
+
+  if (action === "paid") {
+    const res = await db.runTransaction(async (t) => {
+      const snap = await t.get(ref);
+      const cur = snap.exists ? snap.data() : null;
+      if (!cur || !ORDER_OPEN.has(cur.status)) return {ok: false, code: "no_order"};
+      if (cur.status === "pending") t.update(ref, {status: "paid", paid_at: FieldValue.serverTimestamp()});
+      return {ok: true, first: cur.status === "pending", order: cur};
+    });
+    if (res.ok && res.first) {
+      const o = res.order;
+      await notify({to: "admin", subject: `PHASEFORGE satışı: ${o.ref} · ${o.amount} TL`,
+        text: `${o.buyer_name}${o.buyer_email ? " (" + o.buyer_email + ")" : ""} PHASEFORGE için ödemeyi yaptığını bildirdi.\n\n` +
+          `Referans: ${o.ref}\nTutar: ${o.amount} TL\n\nHesaba geldiyse onayla, anahtarı otomatik verilir:\nhttps://berkayeracademy.com/plugin`})
+          .catch((e) => console.error("plugin order notify", e));
+    }
+    return res.ok ? {ok: true, order: publicOrder(Object.assign({}, res.order, {status: "paid"}))} : res;
+  }
+
+  if (action === "cancel") {
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().status !== "pending") return {ok: false, code: "no_order"};
+    await ref.delete();
+    return {ok: true};
+  }
+
+  throw new HttpsError("invalid-argument", "Bilinmeyen işlem");
+}
+
+// Admin: siparişi onayla → alıcıya anahtar üret (uid'ine bağlı) ya da reddet.
+async function orderAdmin(db, data) {
+  const action = cleanText(data && data.action, 20);
+  if (action === "orders") {
+    const snap = await db.collection("plugin_orders").limit(500).get();
+    const items = snap.docs.map((d) => Object.assign({uid: d.id, buyer_email: d.data().buyer_email || "", key: d.data().key || ""},
+        publicOrder(d.data())));
+    const rank = {paid: 0, pending: 1, approved: 2, rejected: 3};
+    items.sort((a, b) => (rank[a.status] - rank[b.status]) || ((b.created_at || 0) - (a.created_at || 0)));
+    return {items};
+  }
+  const uid = cleanText(data && data.uid, 128);
+  if (!uid) throw new HttpsError("invalid-argument", "Sipariş gerekli");
+  const ref = db.collection("plugin_orders").doc(uid);
+
+  if (action === "approve") {
+    const col = db.collection("plugin_licences");
+    const res = await db.runTransaction(async (t) => {
+      const snap = await t.get(ref);
+      if (!snap.exists) return {ok: false, code: "no_order"};
+      const o = snap.data();
+      if (o.status === "approved") return {ok: true, key: o.key, order: o, fresh: false};
+      if (!ORDER_OPEN.has(o.status)) return {ok: false, code: "closed"};
+      const key = newKey();
+      t.create(col.doc(key), {
+        product: o.product, owner_name: o.buyer_name, owner_email: o.buyer_email || "", owner_uid: uid,
+        note: "satın aldı · " + o.ref + " · " + o.amount + " TL",
+        revoked: false, machine: null, activations: 0, resets: 0, created_at: FieldValue.serverTimestamp(),
+      });
+      t.update(ref, {status: "approved", key, approved_at: FieldValue.serverTimestamp()});
+      return {ok: true, key, order: o, fresh: true};
+    });
+    if (res.ok && res.fresh && res.order.buyer_email) {
+      await notify({to: res.order.buyer_email, subject: "PHASEFORGE lisansın hazır",
+        text: `Merhaba ${String(res.order.buyer_name).split(" ")[0]},\n\nÖdemen onaylandı. Seri anahtarın ve indirme bağlantıların hazır:\n` +
+          `https://berkayeracademy.com/plugin\n\nSiteye satın alırken kullandığın hesapla gir.\n\nBerkay Er Academy`})
+          .catch((e) => console.error("plugin order buyer mail", e));
+    }
+    return res.ok ? {ok: true, key: res.key} : res;
+  }
+  if (action === "reject") {
+    const snap = await ref.get();
+    if (!snap.exists || !ORDER_OPEN.has(snap.data().status)) return {ok: false, code: "closed"};
+    await ref.update({status: "rejected", reject_reason: cleanText(data.reason, 200), rejected_at: FieldValue.serverTimestamp()});
+    return {ok: true};
+  }
+  throw new HttpsError("invalid-argument", "Bilinmeyen işlem");
+}
+
+const pluginOrder = onCall(
+    {region: "europe-west1", maxInstances: 5},
+    async (request) => {
+      if (!request.auth) throw new HttpsError("unauthenticated", "Giriş gerekli");
+      return order(getFirestore(), request.auth, request.data || {});
+    },
+);
+
 // ───────────────────────────── pluginDownload (HTTP, biletle)
 
 const pluginDownload = onRequest(
@@ -530,12 +697,14 @@ const pluginDownload = onRequest(
 );
 
 module.exports = {
-  pluginActivate, pluginLicenceAdmin, pluginLicenceMine, pluginDownload, pluginClaim, setAdminCheck,
+  pluginActivate, pluginLicenceAdmin, pluginLicenceMine, pluginDownload, pluginClaim, pluginOrder,
+  setAdminCheck, setNotifier,
   // sınama için
   _test: {
     normaliseKey, newKey, isMachineId, keyId, signToken, verifyToken, newKeyPair, modulusOf,
     decideActivation, rateStep, makeTicket, readTicket, ticketSecret, cleanText,
     activate, adminAction, mine, claim, isPaidStudent, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
+    order, orderAdmin, newOrderRef, PRICES,
     resetCache: () => {
       cachedSecret = null;
     },
