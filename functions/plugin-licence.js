@@ -34,9 +34,9 @@ const PRODUCTS = {
   phaseforge: {name: "PHASEFORGE"},
 };
 // Kurulum dosyaları: DOWNLOAD_BUCKET içinde plugin/<ürün>/<dosya>. Listede olmayan dosya indirilemez.
-// Kova herkese kapalıdır (yalnız proje sahipleri ve bu fonksiyon okur); projede varsayılan Firebase
-// Storage kovası olmadığı için adı açıkça verilir.
-const DOWNLOAD_BUCKET = "ableton-tutorial-assets";
+// Ayrı ve herkese KAPALI bir kova (public access prevention açık; yalnız proje sahipleri ve bu
+// fonksiyonun hizmet hesabı okur). ableton-tutorial-assets herkese açık olduğu için oraya konmaz.
+const DOWNLOAD_BUCKET = "ableton-tutorial-plugin";
 const DOWNLOADS = {
   phaseforge: {
     mac: {file: "PHASEFORGE-mac.pkg", label: "macOS (Apple Silicon + Intel)", type: "application/octet-stream"},
