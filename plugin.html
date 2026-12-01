@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<script>if(window.location.pathname==='/plugin.html')window.location.replace('/plugin'+window.location.search+window.location.hash);</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b0b0e">
+<meta name="robots" content="noindex, nofollow">
+<title>PHASEFORGE — Berkay Er Academy</title>
+<link rel="icon" href="/assets/img/favicon.png">
+<style>
+:root{--bg:#0b0b0e;--panel:#15151b;--panel2:#1d1d25;--line:#2c2c38;--fg:#f2f0f7;--soft:#b8b4c6;--faint:#8a8698;--accent:#8b5cf6;--accent2:#a78bfa;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 16px 64px}
+a{color:var(--accent2)}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+header a.home{color:var(--soft);text-decoration:none;font-size:14px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px;text-wrap:balance}
+h2{font-size:19px;margin:0 0 12px}
+p{margin:0 0 12px;color:var(--soft);max-width:68ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin:0 0 16px}
+.key{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 4px}
+.key code{font:600 20px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.04em;background:#0b0b0e;border:1px solid var(--line);border-radius:10px;padding:10px 14px;word-break:break-all}
+button,.btn{font:inherit;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);padding:10px 16px;cursor:pointer;text-decoration:none;display:inline-block}
+button.primary,.btn.primary{background:var(--accent);border-color:var(--accent2)}
+button.small{padding:6px 10px;font-size:13px}
+button.danger{border-color:#7f1d1d;color:#fca5a5}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,.btn:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--faint);font-size:14px}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;border:1px solid var(--line);color:var(--soft)}
+.tag.ok{color:var(--ok);border-color:#14532d}.tag.warn{color:var(--warn);border-color:#78350f}.tag.bad{color:var(--bad);border-color:#7f1d1d}
+ol{margin:0 0 4px;padding-left:20px;color:var(--soft)} ol li{margin:0 0 6px}
+textarea,input[type=text]{width:100%;font:inherit;background:#0b0b0e;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+textarea{min-height:110px;resize:vertical}
+label{display:block;font-weight:600;margin:0 0 6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+th{color:var(--faint);font-weight:600}
+td.k{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#msg{min-height:22px;margin:8px 0 0;font-size:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="home" href="/">← Berkay Er Academy</a>
+    <div class="row"><span id="who" class="muted"></span><button id="outB" class="small" hidden>Çıkış</button></div>
+  </header>
+
+  <h1>PHASEFORGE</h1>
+  <p>Kick ile bası birbirine oturtan plugin. Derse kayıtlı öğrencilere verilir; her öğrencinin kendi seri anahtarı vardır ve anahtar tek bilgisayarda çalışır.</p>
+
+  <section id="loading" class="card"><p style="margin:0">Yükleniyor…</p></section>
+
+  <section id="signedOut" class="card" hidden>
+    <h2>Giriş yap</h2>
+    <p>Anahtarını ve indirme bağlantılarını görmek için akademi hesabınla giriş yap.</p>
+    <div class="row"><button id="googleB" class="primary">Google ile giriş yap</button><a class="btn" href="/members">Başka yolla giriş</a></div>
+  </section>
+
+  <section id="none" class="card" hidden>
+    <h2>Bu hesaba tanımlı bir anahtar yok</h2>
+    <p>PHASEFORGE dersi satın alan öğrencilere verilir. Dersi aldıysan ve burada anahtarını görmüyorsan Berkay'a yaz; hesabının e-posta adresini de belirt.</p>
+  </section>
+
+  <section id="mine" hidden>
+    <div class="card">
+      <h2>Seri anahtarın</h2>
+      <div id="keys"></div>
+      <p class="muted" style="margin-top:10px">Anahtar sana özeldir ve tek bilgisayarda çalışır. Bilgisayar değiştirirsen Berkay'a yaz, anahtarın sıfırlanır.</p>
+    </div>
+    <div class="card">
+      <h2>İndir</h2>
+      <div id="downloads" class="row"></div>
+      <p class="muted" style="margin-top:10px">Bağlantılar 15 dakika geçerlidir; süre dolarsa sayfayı yenile.</p>
+    </div>
+    <div class="card">
+      <h2>Kurulum</h2>
+      <ol>
+        <li>Kurulum dosyasını indirip çalıştır.</li>
+        <li>Ableton'ı kapatıp aç; Ayarlar → Plug-Ins → Rescan.</li>
+        <li>PHASEFORGE'u bas kanalına koy. Açılan ekrana seri anahtarını yapıştır, <b>Etkinleştir</b>'e bas. İnternet yalnız bu sefer gerekir.</li>
+        <li>Cihaz başlığındaki sidechain bölümünden kick kanalını seç, şarkı çalarken RESOLVE CONFLICTS'e bas.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="admin" hidden>
+    <div class="card">
+      <h2>Yönetim — anahtar üret</h2>
+      <p id="keyState" class="muted"></p>
+      <button id="initB" class="primary" hidden>İmza anahtarını oluştur (bir kez)</button>
+      <div id="createBox" hidden>
+        <label for="owners">Öğrenciler (her satıra bir öğrenci: Ad Soyad, e-posta)</label>
+        <textarea id="owners" placeholder="Ayşe Yılmaz, ayse@ornek.com&#10;Mehmet Demir, mehmet@ornek.com" spellcheck="false"></textarea>
+        <p class="muted" style="margin-top:6px">E-posta, öğrencinin siteye giriş yaptığı adres olmalı; anahtarını bu sayfada o adresle görür. E-postasız satır da olur (anahtarı sen iletirsin).</p>
+        <label for="note">Not (isteğe bağlı)</label>
+        <input type="text" id="note" maxlength="200" placeholder="Örn. Aralık grubu">
+        <div class="row" style="margin-top:12px"><button id="createB" class="primary">Anahtarları üret</button><button id="reloadB">Listeyi yenile</button></div>
+      </div>
+      <div id="msg" role="status" aria-live="polite"></div>
+    </div>
+    <div class="card" id="listCard" hidden>
+      <h2>Anahtarlar <span id="count" class="muted"></span></h2>
+      <div class="scroll"><table><thead><tr><th>Öğrenci</th><th>Anahtar</th><th>Durum</th><th>Bilgisayar</th><th>Not</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+    </div>
+  </section>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-functions-compat.js"></script>
+<script>
+'use strict';
+const ADMIN_EMAIL = 'berkayer032@gmail.com';
+const _fbCfg = {
+    apiKey: "AIzaSyDX8AkwDejrkh5L4xUXQcmzKq-DYvc2E8A",
+    authDomain: "berkayeracademy.com",
+    projectId: "ableton-tutorial",
+    storageBucket: "ableton-tutorial.firebasestorage.app",
+    messagingSenderId: "677640687230",
+    appId: "1:677640687230:web:8c6a2dfefbf55c69ffd22f",
+  };
+firebase.initializeApp(_fbCfg);
+const auth = firebase.auth();
+const fn = (name) => firebase.app().functions('europe-west1').httpsCallable(name);
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const show = (id, on) => { $(id).hidden = !on; };
+let isAdmin = false;
+
+function say(text, kind) { const m = $('msg'); m.textContent = text || ''; m.style.color = kind === 'bad' ? 'var(--bad)' : kind === 'ok' ? 'var(--ok)' : 'var(--soft)'; }
+function errText(e) { return (e && e.message) ? e.message : 'Bir hata oldu. Tekrar dene.'; }
+async function copy(text, btn) {
+  try { await navigator.clipboard.writeText(text); const t = btn.textContent; btn.textContent = 'Kopyalandı'; setTimeout(() => { btn.textContent = t; }, 1400); }
+  catch (e) { window.prompt('Kopyala:', text); }
+}
+function fmtDate(ms) { return ms ? new Date(ms).toLocaleDateString('tr-TR', {day: '2-digit', month: 'short', year: 'numeric'}) : '—'; }
+
+async function loadMine() {
+  const res = (await fn('pluginLicenceMine')()).data || {};
+  const keys = $('keys'); keys.replaceChildren();
+  (res.licences || []).forEach((l) => {
+    const row = el('div', 'key');
+    row.append(el('code', null, l.key));
+    const b = el('button', 'small', 'Kopyala'); b.addEventListener('click', () => copy(l.key, b)); row.append(b);
+    row.append(el('span', 'tag ' + (l.bound ? 'ok' : 'warn'), l.bound ? 'Bir bilgisayarda etkin' : 'Henüz kullanılmadı'));
+    keys.append(row);
+  });
+  const dl = $('downloads'); dl.replaceChildren();
+  (res.downloads || []).forEach((d) => { const a = el('a', 'btn primary', d.label); a.href = d.url; a.rel = 'noopener'; dl.append(a); });
+  const has = (res.licences || []).length > 0;
+  show('mine', has); show('none', !has && !isAdmin);
+}
+
+function statusTag(it) {
+  if (it.revoked) return el('span', 'tag bad', 'İptal');
+  if (it.bound) return el('span', 'tag ok', 'Etkin');
+  return el('span', 'tag warn', 'Kullanılmadı');
+}
+function renderList(items) {
+  const rows = $('rows'); rows.replaceChildren();
+  items.forEach((it) => {
+    const tr = el('tr');
+    const who = el('td'); who.append(el('div', null, it.owner_name || '—')); who.append(el('div', 'muted', it.owner_email || '')); tr.append(who);
+    const k = el('td', 'k'); k.append(el('span', null, it.key + ' ')); const cb = el('button', 'small', 'Kopyala'); cb.addEventListener('click', () => copy(it.key, cb)); k.append(cb); tr.append(k);
+    const st = el('td'); st.append(statusTag(it)); st.append(el('div', 'muted', 'üretildi ' + fmtDate(it.created_at))); tr.append(st);
+    const pc = el('td'); pc.append(el('div', null, it.bound ? (it.os || 'bağlı') : '—')); if (it.bound) pc.append(el('div', 'muted', fmtDate(it.activated_at) + (it.resets ? ' · ' + it.resets + ' sıfırlama' : ''))); tr.append(pc);
+    tr.append(el('td', null, it.note || ''));
+    const act = el('td'); const box = el('div', 'row');
+    if (it.bound) { const r = el('button', 'small', 'Sıfırla'); r.title = 'Bilgisayar bağını çöz: öğrenci başka bilgisayarda etkinleştirebilir'; r.addEventListener('click', () => adminDo('reset', it.key, 'Bu anahtarın bilgisayar bağı çözülsün mü? Öğrenci yeni bilgisayarında yeniden etkinleştirebilir.')); box.append(r); }
+    if (it.revoked) { const r = el('button', 'small', 'Geri aç'); r.addEventListener('click', () => adminDo('restore', it.key)); box.append(r); }
+    else { const r = el('button', 'small danger', 'İptal et'); r.addEventListener('click', () => adminDo('revoke', it.key, 'Bu anahtar iptal edilsin mi? Yeni etkinleştirme ve indirme kapanır. Daha önce etkinleştirilmiş bilgisayarda plugin çalışmaya devam eder.')); box.append(r); }
+    act.append(box); tr.append(act);
+    rows.append(tr);
+  });
+  $('count').textContent = '(' + items.length + ')';
+  show('listCard', true);
+}
+async function loadList() { renderList(((await fn('pluginLicenceAdmin')({action: 'list'})).data || {}).items || []); }
+async function adminDo(action, key, question) {
+  if (question && !window.confirm(question)) return;
+  try { say('İşleniyor…'); await fn('pluginLicenceAdmin')({action, key}); await loadList(); say('Tamam.', 'ok'); }
+  catch (e) { say(errText(e), 'bad'); }
+}
+async function loadAdmin() {
+  show('admin', true);
+  try {
+    const pk = ((await fn('pluginLicenceAdmin')({action: 'publicKey'})).data || {}).modulus;
+    if (!pk) { $('keyState').textContent = 'İmza anahtarı henüz oluşturulmadı. Bir kez oluşturulur ve sunucuda kalır; plugin bununla eşleşen açık anahtarla derlenir.'; show('initB', true); show('createBox', false); return; }
+    $('keyState').textContent = 'İmza anahtarı hazır (açık anahtar ' + pk.slice(0, 16) + '…).';
+    show('initB', false); show('createBox', true);
+    await loadList();
+  } catch (e) { say(errText(e), 'bad'); }
+}
+$('initB').addEventListener('click', async () => {
+  $('initB').disabled = true;
+  try { await fn('pluginLicenceAdmin')({action: 'init'}); await loadAdmin(); say('İmza anahtarı oluşturuldu.', 'ok'); }
+  catch (e) { say(errText(e), 'bad'); }
+  $('initB').disabled = false;
+});
+$('createB').addEventListener('click', async () => {
+  const owners = $('owners').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const i = l.lastIndexOf(','); const name = (i >= 0 ? l.slice(0, i) : l).trim(); const email = i >= 0 ? l.slice(i + 1).trim() : '';
+    return email.includes('@') ? {name, email} : {name: l, email: ''};
+  });
+  if (!owners.length) { say('Önce en az bir öğrenci yaz.', 'bad'); return; }
+  if (!window.confirm(owners.length + ' öğrenci için ' + owners.length + ' anahtar üretilsin mi?')) return;
+  $('createB').disabled = true;
+  try {
+    say('Üretiliyor…');
+    const made = ((await fn('pluginLicenceAdmin')({action: 'create', owners, note: $('note').value})).data || {}).created || [];
+    $('owners').value = ''; await loadList(); say(made.length + ' anahtar üretildi. Listeden kopyalayabilirsin; e-postası yazılı öğrenciler anahtarını bu sayfada görür.', 'ok');
+  } catch (e) { say(errText(e), 'bad'); }
+  $('createB').disabled = false;
+});
+$('reloadB').addEventListener('click', () => loadList().catch((e) => say(errText(e), 'bad')));
+$('googleB').addEventListener('click', () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch((e) => window.alert(errText(e))));
+$('outB').addEventListener('click', () => auth.signOut());
+
+auth.onAuthStateChanged(async (user) => {
+  ['loading', 'signedOut', 'none', 'mine', 'admin'].forEach((id) => show(id, false));
+  show('outB', !!user); $('who').textContent = user ? (user.email || '') : '';
+  if (!user) { show('signedOut', true); return; }
+  show('loading', true);
+  try {
+    const tok = await user.getIdTokenResult();
+    isAdmin = tok.claims.email === ADMIN_EMAIL && tok.claims.email_verified === true;
+    await loadMine();
+    if (isAdmin) await loadAdmin();
+  } catch (e) { show('none', true); console.error(e); }
+  show('loading', false);
+});
+</script>
+</body>
+</html>

@@ -1931,6 +1931,14 @@ exports.confirmLesson = onCall(
 
 // ─── Apple aboneliği (iPhone/Mac uygulaması) — ayrıntı functions/appstore.js ───
 const appstore = require("./appstore");
+// Plugin lisansı (PHASEFORGE): seri anahtarı, tek bilgisayar — functions/plugin-licence.js
+const pluginLicence = require("./plugin-licence");
+pluginLicence.setAdminCheck(isAdminAuth);
+exports.pluginActivate = pluginLicence.pluginActivate;
+exports.pluginLicenceAdmin = pluginLicence.pluginLicenceAdmin;
+exports.pluginLicenceMine = pluginLicence.pluginLicenceMine;
+exports.pluginDownload = pluginLicence.pluginDownload;
+
 exports.verifyAppStorePurchase = appstore.verifyAppStorePurchase;
 exports.verifyLabPurchase = appstore.verifyLabPurchase;
 exports.appStoreNotifications = appstore.appStoreNotifications;

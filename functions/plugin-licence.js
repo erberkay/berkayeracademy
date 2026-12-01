@@ -1,0 +1,474 @@
+// Plugin lisansı (PHASEFORGE) — sunucu tarafı.
+//
+// Kural: her öğrenciye ayrı bir seri anahtarı, her anahtar tek bir bilgisayarda çalışır.
+//
+//   pluginActivate (HTTP, plugin çağırır): { key, machine, product } alır. Anahtar geçerliyse ve
+//     boşsa o bilgisayara bağlar; zaten aynı bilgisayara bağlıysa yeniden onaylar; başka bir
+//     bilgisayara bağlıysa reddeder. Onayda plugin'e imzalı bir "token" döner; plugin imzayı
+//     içine gömülü açık anahtarla doğrular ve o bilgisayarda internetsiz çalışır.
+//   pluginLicenceAdmin (callable, yalnız admin): anahtar üretir, listeler, sıfırlar (başka
+//     bilgisayara geçiş), iptal eder / geri açar; imza anahtarını ilk kez üretir ("init").
+//   pluginLicenceMine (callable, giriş yapmış öğrenci): öğrencinin kendi anahtar(lar)ını ve
+//     indirme bağlantılarını döner. Anahtarı olmayan hiçbir şey göremez.
+//   pluginDownload (HTTP): pluginLicenceMine'ın verdiği kısa ömürlü imzalı biletle kurulum
+//     dosyasını depolama alanından (Storage, plugin/…) aktarır. Bilet yoksa dosya inmez.
+//
+// Veri (yalnız Admin SDK; firestore.rules istemciye kapalı tutar):
+//   plugin_licences/{key}   product, owner_name, owner_email, owner_uid, note, created_at,
+//                           revoked, machine (bağlı bilgisayarın kimlik özeti ya da null),
+//                           activated_at, last_seen_at, os, version, activations, resets
+//   plugin_secrets/{product}  private_key (PEM), modulus (hex), created_at
+//   plugin_rate/{ipHash}      count, window_start  (deneme sınırı)
+//
+// İmza: RSASSA-PKCS1-v1_5 / SHA-256, 2048 bit. Özel anahtar sunucuda üretilir ve hiç dışarı
+// çıkmaz; plugin yalnız açık anahtarı (modulus) bilir. Token metni:
+//   "PF1." + base64url(payload JSON) + "." + base64url(imza)
+//   payload: { p: ürün, m: bilgisayar, k: anahtarın kısa kimliği, n: sahibi, t: zaman (sn) }
+
+const crypto = require("crypto");
+const {onCall, HttpsError, onRequest} = require("firebase-functions/v2/https");
+const {getFirestore, FieldValue} = require("firebase-admin/firestore");
+const {getStorage} = require("firebase-admin/storage");
+
+const PRODUCTS = {
+  phaseforge: {name: "PHASEFORGE"},
+};
+// Kurulum dosyaları: Storage'da plugin/<ürün>/<dosya>. Listede olmayan dosya indirilemez.
+const DOWNLOADS = {
+  phaseforge: {
+    mac: {file: "PHASEFORGE-mac.pkg", label: "macOS (Apple Silicon + Intel)", type: "application/octet-stream"},
+    win: {file: "PHASEFORGE-windows.exe", label: "Windows 10 / 11 (64 bit)", type: "application/octet-stream"},
+  },
+};
+// Karışan harfler yok: I, L, O, U
+const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+const RATE_MAX = 12; // IP başına 10 dakikada en çok deneme
+const TICKET_TTL_S = 15 * 60;
+
+// Admin denetimi index.js'teki isAdminAuth'tur (tek yerde dursun diye oradan verilir).
+let isAdminAuth = () => false;
+function setAdminCheck(fn) {
+  isAdminAuth = fn;
+}
+
+// ───────────────────────────── saf mantık (plugin-licence.test.js ile sınanır)
+
+// "pf abcde fghjk mnpqr stvwx" → "PF-ABCDE-FGHJK-MNPQR-STVWX"; anahtar olamayacak metin → ""
+function normaliseKey(typed) {
+  let s = String(typed == null ? "" : typed).toUpperCase().replace(/[^0-9A-Z]/g, "");
+  if (s.slice(0, 2) !== "PF") return "";
+  s = s.slice(2).replace(/O/g, "0").replace(/[IL]/g, "1");
+  if (s.length !== 20) return "";
+  for (const c of s) if (ALPHABET.indexOf(c) < 0) return "";
+  return "PF-" + [0, 5, 10, 15].map((i) => s.slice(i, i + 5)).join("-");
+}
+
+// 20 karakter × 5 bit = 100 bit rastgelelik
+function newKey(randomBytes) {
+  const bytes = (randomBytes || crypto.randomBytes)(20);
+  let s = "";
+  for (let i = 0; i < 20; i++) s += ALPHABET[bytes[i] & 31];
+  return "PF-" + [0, 5, 10, 15].map((i) => s.slice(i, i + 5)).join("-");
+}
+
+function isMachineId(s) {
+  return typeof s === "string" && /^[0-9a-f]{32}$/.test(s);
+}
+
+// Anahtarın token'da ve panelde görünen kısa kimliği (anahtarın kendisi değil)
+function keyId(key) {
+  return crypto.createHash("sha256").update("pf-key|" + key).digest("hex").slice(0, 10).toUpperCase();
+}
+
+function b64url(buf) {
+  return Buffer.from(buf).toString("base64url");
+}
+
+function signToken(payload, privateKeyPem) {
+  const body = Buffer.from(JSON.stringify(payload), "utf8");
+  const sig = crypto.sign("sha256", body, {key: privateKeyPem, padding: crypto.constants.RSA_PKCS1_PADDING});
+  return "PF1." + b64url(body) + "." + b64url(sig);
+}
+
+function verifyToken(token, publicKeyPem) {
+  const parts = String(token).split(".");
+  if (parts.length !== 3 || parts[0] !== "PF1") return null;
+  const body = Buffer.from(parts[1], "base64url");
+  const sig = Buffer.from(parts[2], "base64url");
+  const ok = crypto.verify("sha256", body, {key: publicKeyPem, padding: crypto.constants.RSA_PKCS1_PADDING}, sig);
+  return ok ? JSON.parse(body.toString("utf8")) : null;
+}
+
+function newKeyPair() {
+  const {privateKey} = crypto.generateKeyPairSync("rsa", {modulusLength: 2048, publicExponent: 65537});
+  return {
+    private_key: privateKey.export({type: "pkcs8", format: "pem"}),
+    modulus: modulusOf(privateKey),
+  };
+}
+
+// Açık anahtarın modulus'u, 512 hex karakter (plugin'e bu gömülür: licence/public-key.txt)
+function modulusOf(key) {
+  const k = typeof key === "string" ? crypto.createPrivateKey(key) : key;
+  return Buffer.from(k.export({format: "jwk"}).n, "base64url").toString("hex").padStart(512, "0");
+}
+
+// Etkinleştirme kararı. lic: plugin_licences belgesi (yoksa null).
+//   → { ok: true, bind: true|false }  ya da  { ok: false, code: "invalid"|"revoked"|"used" }
+function decideActivation(lic, machine, product) {
+  if (!lic || lic.product !== product) return {ok: false, code: "invalid"};
+  if (lic.revoked === true) return {ok: false, code: "revoked"};
+  if (!lic.machine) return {ok: true, bind: true};
+  if (lic.machine === machine) return {ok: true, bind: false};
+  return {ok: false, code: "used"};
+}
+
+// Deneme sınırı: pencere içinde RATE_MAX'tan fazla deneme → reddet. Yeni durumu döner.
+function rateStep(state, nowMs) {
+  if (!state || !(nowMs - state.window_start < RATE_WINDOW_MS)) {
+    return {allowed: true, next: {window_start: nowMs, count: 1}};
+  }
+  if (state.count >= RATE_MAX) return {allowed: false, next: state};
+  return {allowed: true, next: {window_start: state.window_start, count: state.count + 1}};
+}
+
+// İndirme bileti: base64url(JSON{u, p, f, e}) + "." + base64url(HMAC-SHA256)
+function ticketSecret(privateKeyPem) {
+  return crypto.createHash("sha256").update("pf-download|" + privateKeyPem).digest();
+}
+function makeTicket(data, secret) {
+  const body = b64url(Buffer.from(JSON.stringify(data), "utf8"));
+  return body + "." + b64url(crypto.createHmac("sha256", secret).update(body).digest());
+}
+function readTicket(ticket, secret, nowS) {
+  const parts = String(ticket || "").split(".");
+  if (parts.length !== 2) return null;
+  const want = crypto.createHmac("sha256", secret).update(parts[0]).digest();
+  const got = Buffer.from(parts[1], "base64url");
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  let data;
+  try {
+    data = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+  } catch (e) {
+    return null;
+  }
+  if (!data || typeof data.e !== "number" || data.e < nowS) return null;
+  return data;
+}
+
+function cleanText(v, max) {
+  // kontrol karakterleri (satır sonu, sekme …) boşluğa çevrilir
+  let out = "";
+  for (const c of String(v == null ? "" : v)) {
+    const code = c.charCodeAt(0);
+    out += (code < 32 || code === 127) ? " " : c;
+  }
+  return out.trim().slice(0, max);
+}
+
+// ───────────────────────────── Firestore yardımcıları
+
+let cachedSecret = null; // {product: {private_key, modulus}}
+async function loadSecret(db, product) {
+  if (cachedSecret && cachedSecret[product]) return cachedSecret[product];
+  const snap = await db.collection("plugin_secrets").doc(product).get();
+  if (!snap.exists) return null;
+  const d = snap.data();
+  cachedSecret = cachedSecret || {};
+  cachedSecret[product] = {private_key: d.private_key, modulus: d.modulus};
+  return cachedSecret[product];
+}
+
+function clientIp(req) {
+  const fwd = String((req.headers && req.headers["x-forwarded-for"]) || "").split(",")[0].trim();
+  return fwd || req.ip || "unknown";
+}
+
+async function allowAttempt(db, ip) {
+  const id = crypto.createHash("sha256").update("pf-rate|" + ip).digest("hex").slice(0, 32);
+  const ref = db.collection("plugin_rate").doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const step = rateStep(snap.exists ? snap.data() : null, Date.now());
+    if (step.allowed) tx.set(ref, step.next);
+    return step.allowed;
+  });
+}
+
+// ───────────────────────────── pluginActivate (HTTP)
+
+async function activate(db, body, ip) {
+  const product = cleanText(body && body.product, 40) || "phaseforge";
+  const key = normaliseKey(body && body.key);
+  const machine = body && body.machine;
+  if (!PRODUCTS[product] || !key || !isMachineId(machine)) return {ok: false, code: "invalid"};
+  if (!(await allowAttempt(db, ip))) return {ok: false, code: "rate"};
+  const secret = await loadSecret(db, product);
+  if (!secret) return {ok: false, code: "server"};
+
+  const ref = db.collection("plugin_licences").doc(key);
+  const result = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const lic = snap.exists ? snap.data() : null;
+    const d = decideActivation(lic, machine, product);
+    if (!d.ok) return d;
+    const upd = {last_seen_at: FieldValue.serverTimestamp()};
+    const os = cleanText(body.os, 80);
+    const version = cleanText(body.version, 20);
+    if (os) upd.os = os;
+    if (version) upd.version = version;
+    if (d.bind) {
+      upd.machine = machine;
+      upd.activated_at = FieldValue.serverTimestamp();
+      upd.activations = FieldValue.increment(1);
+    }
+    tx.update(ref, upd);
+    return {ok: true, owner: lic.owner_name || ""};
+  });
+  if (!result.ok) return {ok: false, code: result.code};
+  const token = signToken({
+    p: product, m: machine, k: keyId(key), n: cleanText(result.owner, 80), t: Math.floor(Date.now() / 1000),
+  }, secret.private_key);
+  return {ok: true, token};
+}
+
+const pluginActivate = onRequest(
+    {region: "europe-west1", maxInstances: 5, memory: "256MiB", timeoutSeconds: 30},
+    async (req, res) => {
+      res.set("Cache-Control", "no-store");
+      if (req.method !== "POST") {
+        res.status(405).json({ok: false, code: "method"});
+        return;
+      }
+      try {
+        const body = (req.body && typeof req.body === "object") ? req.body : {};
+        res.status(200).json(await activate(getFirestore(), body, clientIp(req)));
+      } catch (e) {
+        console.error("pluginActivate", e);
+        res.status(200).json({ok: false, code: "server"});
+      }
+    },
+);
+
+// ───────────────────────────── pluginLicenceAdmin (callable, yalnız admin)
+
+function publicView(key, d) {
+  const ts = (v) => (v && v.toMillis ? v.toMillis() : null);
+  return {
+    key,
+    key_id: keyId(key),
+    product: d.product,
+    owner_name: d.owner_name || "",
+    owner_email: d.owner_email || "",
+    note: d.note || "",
+    revoked: d.revoked === true,
+    bound: !!d.machine,
+    os: d.os || "",
+    version: d.version || "",
+    activations: d.activations || 0,
+    resets: d.resets || 0,
+    created_at: ts(d.created_at),
+    activated_at: ts(d.activated_at),
+    last_seen_at: ts(d.last_seen_at),
+  };
+}
+
+async function adminAction(db, data) {
+  const action = cleanText(data && data.action, 20);
+  const product = cleanText(data && data.product, 40) || "phaseforge";
+  if (!PRODUCTS[product]) throw new HttpsError("invalid-argument", "Bilinmeyen ürün");
+  const col = db.collection("plugin_licences");
+
+  if (action === "init" || action === "publicKey") {
+    const ref = db.collection("plugin_secrets").doc(product);
+    const snap = await ref.get();
+    if (snap.exists) return {modulus: snap.data().modulus, created: false};
+    if (action === "publicKey") return {modulus: null, created: false};
+    const pair = newKeyPair();
+    // create(): aynı anda iki çağrı gelirse ikincisi hata alır, anahtar ezilmez
+    await ref.create({private_key: pair.private_key, modulus: pair.modulus, created_at: FieldValue.serverTimestamp()});
+    cachedSecret = null;
+    return {modulus: pair.modulus, created: true};
+  }
+
+  if (action === "create") {
+    // owners: [{name, email}] verilirse her birine bir anahtar; yoksa count kadar sahipsiz anahtar
+    const owners = Array.isArray(data.owners) ? data.owners.slice(0, 200) : [];
+    const count = owners.length || Math.max(1, Math.min(200, parseInt(data.count, 10) || 1));
+    const note = cleanText(data.note, 200);
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const o = owners[i] || {};
+      const doc = {
+        product,
+        owner_name: cleanText(o.name, 80),
+        owner_email: cleanText(o.email, 120).toLowerCase(),
+        owner_uid: cleanText(o.uid, 128) || null,
+        note,
+        revoked: false,
+        machine: null,
+        activations: 0,
+        resets: 0,
+        created_at: FieldValue.serverTimestamp(),
+      };
+      let key = "";
+      for (let attempt = 0; attempt < 5 && !key; attempt++) {
+        const k = newKey();
+        try {
+          await col.doc(k).create(doc);
+          key = k;
+        } catch (e) {
+          if (e.code !== 6) throw e; // 6 = ALREADY_EXISTS → başka anahtar dene
+        }
+      }
+      if (!key) throw new HttpsError("internal", "Anahtar üretilemedi");
+      out.push({key, owner_name: doc.owner_name, owner_email: doc.owner_email});
+    }
+    return {created: out};
+  }
+
+  if (action === "list") {
+    const snap = await col.where("product", "==", product).limit(2000).get();
+    const items = snap.docs.map((d) => publicView(d.id, d.data()));
+    items.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    return {items};
+  }
+
+  const key = normaliseKey(data && data.key);
+  if (!key) throw new HttpsError("invalid-argument", "Anahtar gerekli");
+  const ref = col.doc(key);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError("not-found", "Anahtar yok");
+
+  if (action === "reset") { // başka bilgisayara geçiş: bağı çöz
+    await ref.update({machine: null, resets: FieldValue.increment(1), reset_at: FieldValue.serverTimestamp()});
+  } else if (action === "revoke") {
+    await ref.update({revoked: true, revoked_at: FieldValue.serverTimestamp()});
+  } else if (action === "restore") {
+    await ref.update({revoked: false});
+  } else if (action === "assign") {
+    const o = (data && data.owner) || {};
+    await ref.update({
+      owner_name: cleanText(o.name, 80),
+      owner_email: cleanText(o.email, 120).toLowerCase(),
+      owner_uid: cleanText(o.uid, 128) || null,
+      note: cleanText(data.note, 200),
+    });
+  } else {
+    throw new HttpsError("invalid-argument", "Bilinmeyen işlem");
+  }
+  return {item: publicView(key, (await ref.get()).data())};
+}
+
+const pluginLicenceAdmin = onCall(
+    {region: "europe-west1", maxInstances: 3},
+    async (request) => {
+      if (!isAdminAuth(request.auth)) throw new HttpsError("permission-denied", "Yalnız admin");
+      return adminAction(getFirestore(), request.data || {});
+    },
+);
+
+// ───────────────────────────── pluginLicenceMine (callable, öğrenci)
+
+async function mine(db, auth, baseUrl) {
+  const email = String((auth.token && auth.token.email) || "").toLowerCase();
+  const verified = !!(auth.token && auth.token.email_verified === true);
+  const col = db.collection("plugin_licences");
+  const found = new Map();
+  const byUid = await col.where("owner_uid", "==", auth.uid).limit(20).get();
+  byUid.docs.forEach((d) => found.set(d.id, d.data()));
+  if (email && verified) { // doğrulanmamış e-posta başkasının anahtarını göremez
+    const byMail = await col.where("owner_email", "==", email).limit(20).get();
+    byMail.docs.forEach((d) => found.set(d.id, d.data()));
+  }
+  const licences = [];
+  const products = new Set();
+  found.forEach((d, key) => {
+    if (d.revoked === true) return;
+    products.add(d.product);
+    licences.push({
+      key, product: d.product, product_name: (PRODUCTS[d.product] || {}).name || d.product,
+      bound: !!d.machine, os: d.os || "",
+    });
+  });
+  const downloads = [];
+  for (const product of products) {
+    const secret = await loadSecret(db, product);
+    const list = DOWNLOADS[product] || {};
+    if (!secret) continue;
+    const exp = Math.floor(Date.now() / 1000) + TICKET_TTL_S;
+    for (const os of Object.keys(list)) {
+      const ticket = makeTicket({u: auth.uid, p: product, f: os, e: exp}, ticketSecret(secret.private_key));
+      downloads.push({product, os, label: list[os].label, url: baseUrl + "?t=" + encodeURIComponent(ticket)});
+    }
+  }
+  return {licences, downloads};
+}
+
+const pluginLicenceMine = onCall(
+    {region: "europe-west1", maxInstances: 5},
+    async (request) => {
+      if (!request.auth) throw new HttpsError("unauthenticated", "Giriş gerekli");
+      const project = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "ableton-tutorial";
+      return mine(getFirestore(), request.auth, `https://europe-west1-${project}.cloudfunctions.net/pluginDownload`);
+    },
+);
+
+// ───────────────────────────── pluginDownload (HTTP, biletle)
+
+const pluginDownload = onRequest(
+    {region: "europe-west1", maxInstances: 5, memory: "512MiB", timeoutSeconds: 300},
+    async (req, res) => {
+      res.set("Cache-Control", "private, no-store");
+      try {
+        const db = getFirestore();
+        const raw = String(req.query.t || "");
+        let data = null;
+        for (const product of Object.keys(PRODUCTS)) {
+          const secret = await loadSecret(db, product);
+          if (!secret) continue;
+          const d = readTicket(raw, ticketSecret(secret.private_key), Math.floor(Date.now() / 1000));
+          if (d && d.p === product) data = d;
+        }
+        const entry = data && DOWNLOADS[data.p] && DOWNLOADS[data.p][data.f];
+        if (!entry) {
+          res.status(403).type("text/plain; charset=utf-8").send("Bu bağlantının süresi dolmuş ya da geçersiz. Sayfayı yenileyip tekrar deneyin.");
+          return;
+        }
+        const file = getStorage().bucket().file(`plugin/${data.p}/${entry.file}`);
+        const [exists] = await file.exists();
+        if (!exists) {
+          res.status(404).type("text/plain; charset=utf-8").send("Kurulum dosyası henüz yüklenmemiş.");
+          return;
+        }
+        const [meta] = await file.getMetadata();
+        res.status(200);
+        res.set("Content-Type", entry.type);
+        res.set("Content-Disposition", `attachment; filename="${entry.file}"`);
+        if (meta && meta.size) res.set("X-File-Size", String(meta.size));
+        file.createReadStream()
+            .on("error", (e) => {
+              console.error("pluginDownload stream", e);
+              res.destroy(e);
+            })
+            .pipe(res);
+      } catch (e) {
+        console.error("pluginDownload", e);
+        if (!res.headersSent) res.status(500).type("text/plain; charset=utf-8").send("Sunucu hatası.");
+      }
+    },
+);
+
+module.exports = {
+  pluginActivate, pluginLicenceAdmin, pluginLicenceMine, pluginDownload, setAdminCheck,
+  // sınama için
+  _test: {
+    normaliseKey, newKey, isMachineId, keyId, signToken, verifyToken, newKeyPair, modulusOf,
+    decideActivation, rateStep, makeTicket, readTicket, ticketSecret, cleanText,
+    activate, adminAction, mine, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
+    resetCache: () => {
+      cachedSecret = null;
+    },
+  },
+};
