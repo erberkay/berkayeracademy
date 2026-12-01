@@ -33,7 +33,10 @@ const {getStorage} = require("firebase-admin/storage");
 const PRODUCTS = {
   phaseforge: {name: "PHASEFORGE"},
 };
-// Kurulum dosyaları: Storage'da plugin/<ürün>/<dosya>. Listede olmayan dosya indirilemez.
+// Kurulum dosyaları: DOWNLOAD_BUCKET içinde plugin/<ürün>/<dosya>. Listede olmayan dosya indirilemez.
+// Kova herkese kapalıdır (yalnız proje sahipleri ve bu fonksiyon okur); projede varsayılan Firebase
+// Storage kovası olmadığı için adı açıkça verilir.
+const DOWNLOAD_BUCKET = "ableton-tutorial-assets";
 const DOWNLOADS = {
   phaseforge: {
     mac: {file: "PHASEFORGE-mac.pkg", label: "macOS (Apple Silicon + Intel)", type: "application/octet-stream"},
@@ -436,7 +439,7 @@ const pluginDownload = onRequest(
           res.status(403).type("text/plain; charset=utf-8").send("Bu bağlantının süresi dolmuş ya da geçersiz. Sayfayı yenileyip tekrar deneyin.");
           return;
         }
-        const file = getStorage().bucket().file(`plugin/${data.p}/${entry.file}`);
+        const file = getStorage().bucket(DOWNLOAD_BUCKET).file(`plugin/${data.p}/${entry.file}`);
         const [exists] = await file.exists();
         if (!exists) {
           res.status(404).type("text/plain; charset=utf-8").send("Kurulum dosyası henüz yüklenmemiş.");
