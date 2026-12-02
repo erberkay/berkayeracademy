@@ -1944,6 +1944,11 @@ exports.pluginLicenceMine = pluginLicence.pluginLicenceMine;
 exports.pluginDownload = pluginLicence.pluginDownload;
 exports.pluginClaim = pluginLicence.pluginClaim;
 exports.pluginOrder = pluginLicence.pluginOrder;
+// Öğrenci araçları: yalnız öğrencinin gördüğü indirme listesi — functions/student-tools.js
+const studentTools = require("./student-tools");
+studentTools.setAdminCheck(isAdminAuth);
+exports.studentTools = studentTools.studentTools;
+exports.studentToolDownload = studentTools.studentToolDownload;
 
 exports.verifyAppStorePurchase = appstore.verifyAppStorePurchase;
 exports.verifyLabPurchase = appstore.verifyLabPurchase;
