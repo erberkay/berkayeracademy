@@ -442,7 +442,10 @@ async function loadTools(user) {
   $('arGrid').replaceChildren();
   if (!user) return;
   try {
-    const r = (await fn('studentTools')()).data || {};
+    let r = null;
+    for (let i = 0; i < 3 && !r; i++) { // geçici bir hata listeyi gizlemesin
+      try { r = (await fn('studentTools')()).data || {}; } catch (e) { if (i === 2) throw e; await new Promise((ok) => setTimeout(ok, 1500 * (i + 1))); }
+    }
     if (arUid !== user.uid || r.ok !== true || !(r.tools || []).length) return;
     r.tools.forEach((t) => {
       const card = el('article', 'ar-card'), body = el('div', 'ar-body');
