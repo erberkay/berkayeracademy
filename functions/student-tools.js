@@ -5,6 +5,7 @@
 // Listenin kendisi (adlar, metinler, görseller, dosyalar) kodda DEĞİL, kapalı kovada durur:
 //   gs://ableton-tutorial-plugin/plugin/araclar/liste.json   [{id, name, kind, lead, points, install, image, files: [{os, label, file}]}]
 //   gs://ableton-tutorial-plugin/plugin/araclar/<dosya>
+// Listede "video" alanı olan kayıt araç değil, bölümün üstündeki tanıtım videosudur: {id, video: "<dosya>.mp4", poster, alt}.
 // Bu depo herkese açık olduğu için araç adları buraya yazılmaz. Araç eklemek / kaldırmak için deploy gerekmez.
 "use strict";
 
@@ -17,6 +18,8 @@ const {isPaidStudent, makeTicket, readTicket} = require("./plugin-licence")._tes
 const BUCKET = "ableton-tutorial-plugin";
 const DIR = "plugin/araclar/";
 const TICKET_TTL_S = 15 * 60;
+const VIDEO_TTL_S = 6 * 60 * 60; // sayfa açık dururken de oynasın
+const VIDEO_CHUNK = 8 * 1024 * 1024;
 const LIST_TTL_MS = 60 * 1000;
 const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 
@@ -51,21 +54,34 @@ async function list(db, auth, baseUrl, items) {
   if (!await isAllowed(db, auth)) return {ok: false};
   const secret = await toolSecret(db);
   const exp = Math.floor(Date.now() / 1000) + TICKET_TTL_S;
-  const tools = (items || await readList()).map((t) => ({
+  const all = items || await readList();
+  const link = (f, e) => baseUrl + "?t=" + encodeURIComponent(makeTicket({u: auth.uid, p: "araclar", f, e}, secret));
+  const v = all.find((t) => t.video);
+  const tools = all.filter((t) => !t.video).map((t) => ({
     id: t.id, name: t.name, kind: t.kind, lead: t.lead, points: t.points || [], install: t.install || [], image: t.image || "", image_alt: t.image_alt || "",
     files: (t.files || []).map((f) => ({
       label: f.label,
-      url: baseUrl + "?t=" + encodeURIComponent(makeTicket({u: auth.uid, p: "araclar", f: f.file, e: exp}, secret)),
+      url: link(f.file, exp),
     })),
   }));
-  return {ok: true, tools};
+  return {ok: true, tools, video: v ? {url: link(v.video, exp - TICKET_TTL_S + VIDEO_TTL_S), poster: v.poster || "", alt: v.alt || ""} : null};
+}
+
+/** "bytes=a-b" → {start, end}; Range yoksa null, karşılanamıyorsa false. Parça en çok VIDEO_CHUNK (tarayıcı gerisini kendisi ister). */
+function parseRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || ""));
+  if (!m || (!m[1] && !m[2])) return null;
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const last = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (start >= size || last < start) return false;
+  return {start, end: Math.min(last, start + VIDEO_CHUNK - 1)};
 }
 
 /** Bileti çözer; listede olmayan dosya verilmez. */
 async function resolveTicket(db, raw, items) {
   const d = readTicket(raw, await toolSecret(db), Math.floor(Date.now() / 1000));
   if (!d || d.p !== "araclar" || !SAFE_FILE.test(String(d.f || ""))) return null;
-  const known = (items || await readList()).some((t) => (t.files || []).some((f) => f.file === d.f));
+  const known = (items || await readList()).some((t) => t.video === d.f || (t.files || []).some((f) => f.file === d.f));
   return known ? d.f : null;
 }
 
@@ -94,10 +110,29 @@ const studentToolDownload = onRequest(
           res.status(404).type("text/plain; charset=utf-8").send("Dosya henüz yüklenmemiş.");
           return;
         }
-        res.status(200);
-        res.set("Content-Type", "application/octet-stream");
-        res.set("Content-Disposition", `attachment; filename="${name}"`);
-        file.createReadStream()
+        let part = null;
+        if (name.endsWith(".mp4")) { // sayfadaki oynatıcı: Safari yalnız Range ile oynatır
+          const size = Number((await file.getMetadata())[0].size);
+          part = parseRange(req.get("range"), size);
+          if (part === false) {
+            res.status(416).set("Content-Range", `bytes */${size}`).end();
+            return;
+          }
+          res.set("Content-Type", "video/mp4");
+          res.set("Accept-Ranges", "bytes");
+          res.set("Content-Length", String(part ? part.end - part.start + 1 : size));
+          if (part) res.set("Content-Range", `bytes ${part.start}-${part.end}/${size}`);
+          res.status(part ? 206 : 200);
+          if (req.method === "HEAD") {
+            res.end();
+            return;
+          }
+        } else {
+          res.status(200);
+          res.set("Content-Type", "application/octet-stream");
+          res.set("Content-Disposition", `attachment; filename="${name}"`);
+        }
+        file.createReadStream(part || {})
             .on("error", (e) => {
               console.error("studentToolDownload stream", e);
               res.destroy(e);
@@ -110,4 +145,4 @@ const studentToolDownload = onRequest(
     },
 );
 
-module.exports = {studentTools, studentToolDownload, setAdminCheck, _test: {list, resolveTicket, toolSecret}};
+module.exports = {studentTools, studentToolDownload, setAdminCheck, _test: {list, resolveTicket, toolSecret, parseRange}};

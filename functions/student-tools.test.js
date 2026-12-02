@@ -36,6 +36,15 @@ withDb("öğrenci araçları: yalnız ödemesi onaylı öğrenci ve admin", asyn
   S.setAdminCheck((a) => a.uid === "admin");
   assert.ok((await T.list(db, {uid: "admin", token: {}}, "https://x/d", ITEMS)).ok, "admin görür");
 
+  // tanıtım videosu: araç kartı sayılmaz, kendi süreli bağlantısı olur
+  const withVideo = [{id: "v", video: "F.mp4", poster: "data:x", alt: "a"}, ...ITEMS];
+  const wv = await T.list(db, {uid: "s-ok", token: {}}, "https://x/d", withVideo);
+  assert.equal(wv.tools.length, 1);
+  assert.equal(await T.resolveTicket(db, decodeURIComponent(wv.video.url.split("?t=")[1]), withVideo), "F.mp4");
+  assert.equal(await T.resolveTicket(db, decodeURIComponent(wv.video.url.split("?t=")[1]), ITEMS), null, "listeden kalkan video da açılmaz");
+  assert.equal(ok.video, null);
+  assert.deepEqual(await T.list(db, {uid: "s-yok", token: {}}, "https://x/d", withVideo), {ok: false});
+
   const t = ticketOf(ok);
   assert.equal(await T.resolveTicket(db, t, ITEMS), "A-mac.pkg");
   assert.equal(await T.resolveTicket(db, t, []), null, "listeden kaldırılan dosya eski biletle de inmez");
@@ -47,4 +56,17 @@ withDb("öğrenci araçları: yalnız ödemesi onaylı öğrenci ve admin", asyn
   assert.equal(await T.resolveTicket(db, L.makeTicket({u: "s-ok", p: "araclar", f: "../phaseforge/PHASEFORGE-mac.pkg", e: now + 60}, secret), ITEMS), null, "klasör dışı");
   assert.equal(await T.resolveTicket(db, L.makeTicket({u: "s-ok", p: "araclar", f: "A-mac.pkg", e: now + 60}, L.ticketSecret(pem)), ITEMS), null, "PHASEFORGE bileti burada geçmez");
   assert.equal(L.readTicket(t, L.ticketSecret(pem), now), null, "buradaki bilet PHASEFORGE'da geçmez");
+});
+
+test("video parçaları (Range)", () => {
+  const MB = 1024 * 1024;
+  assert.equal(T.parseRange(undefined, 100), null);
+  assert.equal(T.parseRange("bytes=-", 100), null);
+  assert.deepEqual(T.parseRange("bytes=0-1", 100), {start: 0, end: 1});
+  assert.deepEqual(T.parseRange("bytes=90-", 100), {start: 90, end: 99});
+  assert.deepEqual(T.parseRange("bytes=-10", 100), {start: 90, end: 99});
+  assert.deepEqual(T.parseRange("bytes=10-999", 100), {start: 10, end: 99});
+  assert.deepEqual(T.parseRange("bytes=0-", 20 * MB), {start: 0, end: 8 * MB - 1});
+  assert.equal(T.parseRange("bytes=100-", 100), false);
+  assert.equal(T.parseRange("bytes=9-3", 100), false);
 });
