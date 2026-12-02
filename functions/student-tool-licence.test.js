@@ -35,9 +35,9 @@ withDb("öğrenci araçları anahtarı: tek anahtar, tek bilgisayar", async () =
   assert.equal((await db.collection(A._test.COL).doc("t-no").get()).exists, false, "öğrenci olmayana anahtar üretilmez");
   assert.ok((await S._test.list(db, {uid: "t-admin", token: {}}, "https://x", [])).licence.key);
 
-  assert.equal((await A._test.activate(db, {key: "BE-11111-11111-11111-11111", machine: M1}, "1")).code, "invalid");
-  assert.equal((await A._test.activate(db, {key, machine: "x"}, "1")).code, "invalid");
-  const r = await A._test.activate(db, {key, machine: M1, os: "macOS"}, "1");
+  assert.equal((await A._test.activate(db, {proto: 2, key: "BE-11111-11111-11111-11111", machine: M1}, "1")).code, "invalid");
+  assert.equal((await A._test.activate(db, {proto: 2, key, machine: "x"}, "1")).code, "invalid");
+  const r = await A._test.activate(db, {proto: 2, key, machine: M1, os: "macOS"}, "1");
   assert.ok(r.ok);
   const n = Buffer.from((await A._test.secret(db)).modulus, "hex").toString("base64url");
   const pub = crypto.createPublicKey({key: {kty: "RSA", n, e: "AQAB"}, format: "jwk"}).export({type: "spki", format: "pem"});
@@ -45,8 +45,19 @@ withDb("öğrenci araçları anahtarı: tek anahtar, tek bilgisayar", async () =
   assert.equal(p.p, "academytools");
   assert.equal(p.m, M1);
   assert.equal(p.n, "Ada Öğrenci");
-  assert.ok((await A._test.activate(db, {key, machine: M1}, "1")).ok, "aynı bilgisayar yeniden");
-  assert.equal((await A._test.activate(db, {key, machine: M2}, "1")).code, "used");
+  assert.equal(p.x - p.t, 30 * 86400);
+  assert.equal((await A._test.activate(db, {key, machine: M1}, "1")).code, "update", "eski sürüm etkinleştirilemez");
+  const renew = (token, machine) => A._test.activate(db, {proto: 2, renew: token, machine}, "1");
+  const r2 = await renew(r.token, M1);
+  assert.ok(r2.ok && L.verifyToken(r2.token, pub).x >= p.x, "yenilenir");
+  assert.equal((await renew(r.token, M2)).code, "bad", "başka bilgisayar yenileyemez");
+  assert.equal((await renew(r.token.slice(0, -6) + "AAAAAA", M1)).code, "bad", "bozuk imza");
+  assert.equal((await renew({a: 1}, M1)).code, "bad");
+  const priv = (await A._test.secret(db)).private_key;
+  assert.ok((await renew(L.signToken(Object.assign({}, p, {t: 1, x: 2}), priv), M1)).ok, "süresi dolmuş onay da yenilenir");
+  assert.equal((await renew(L.signToken(Object.assign({}, p, {k: "BASKA"}), priv), M1)).code, "ended", "başka anahtarın onayı");
+  assert.ok((await A._test.activate(db, {proto: 2, key, machine: M1}, "1")).ok, "aynı bilgisayar yeniden");
+  assert.equal((await A._test.activate(db, {proto: 2, key, machine: M2}, "1")).code, "used");
   assert.equal((await L.activate(db, {key, machine: M2, product: "academytools"}, "2")).code, "invalid", "PHASEFORGE ucu bu anahtarı tanımaz");
 
   assert.deepEqual(await S._test.act(db, {uid: "t-no", token: {}}, {action: "reset"}), {ok: false});
@@ -61,11 +72,15 @@ withDb("öğrenci araçları anahtarı: tek anahtar, tek bilgisayar", async () =
   const list = await S._test.act(db, {uid: "t-admin"}, {action: "adminList"});
   assert.equal(list.items[0].uid, "t-ok", "sıfırlama isteyen üstte");
   await S._test.act(db, {uid: "t-admin"}, {action: "adminReset", uid: "t-ok"});
-  assert.ok((await A._test.activate(db, {key, machine: M2}, "1")).ok, "sıfırlanınca yeni bilgisayar");
-  assert.equal((await A._test.activate(db, {key, machine: M1}, "1")).code, "used");
+  assert.equal((await renew(r.token, M1)).code, "ended", "sıfırlanan bilgisayar kilitlenir");
+  const r3 = await A._test.activate(db, {proto: 2, key, machine: M2}, "1");
+  assert.ok(r3.ok, "sıfırlanınca yeni bilgisayar");
+  assert.ok((await renew(r3.token, M2)).ok);
+  assert.equal((await A._test.activate(db, {proto: 2, key, machine: M1}, "1")).code, "used");
   await S._test.act(db, {uid: "t-admin"}, {action: "adminRevoke", uid: "t-ok"});
-  assert.equal((await A._test.activate(db, {key, machine: M2}, "1")).code, "revoked");
+  assert.equal((await A._test.activate(db, {proto: 2, key, machine: M2}, "1")).code, "revoked");
+  assert.equal((await renew(r3.token, M2)).code, "ended", "iptal edilen anahtar yenilenmez");
   assert.equal((await S._test.list(db, ok, "https://x", [])).licence.key, "");
-  for (let i = 0; i < L.RATE_MAX; i++) await A._test.activate(db, {key, machine: M1}, "9");
-  assert.equal((await A._test.activate(db, {key, machine: M1}, "9")).code, "rate");
+  for (let i = 0; i < L.RATE_MAX; i++) await A._test.activate(db, {proto: 2, key, machine: M1}, "9");
+  assert.equal((await A._test.activate(db, {proto: 2, key, machine: M1}, "9")).code, "rate");
 });
