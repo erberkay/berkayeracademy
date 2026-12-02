@@ -312,7 +312,7 @@
         <ol class="pf-ol">
           <li>Kurulum dosyasını indirip çalıştır.</li>
           <li>Ableton'ı kapatıp aç; Settings → Plug-Ins → Rescan.</li>
-          <li>PHASEFORGE'u bas kanalına koy. Açılan ekrana seri anahtarını yapıştır, <b>Etkinleştir</b>'e bas. İnternet yalnız bu sefer gerekir.</li>
+          <li>PHASEFORGE'u bas kanalına koy. Açılan ekrana seri anahtarını yapıştır, <b>Etkinleştir</b>'e bas. İnternet şimdi gerekir; öğrenci anahtarı ayda en az bir kez de ister.</li>
           <li>Cihaz başlığındaki sidechain bölümünden kick kanalını seç, şarkı çalarken <b>Çakışmaları Çöz</b>'e bas.</li>
         </ol>
       </section>
@@ -324,7 +324,7 @@
     <h2 class="pf-h2" id="pfFaq" style="margin-top:16px">Merak edilenler</h2>
     <div class="pf-faq">
       <details><summary>Bir anahtar kaç bilgisayarda çalışır?</summary><p>Bir. Anahtar ilk etkinleştirildiği bilgisayara bağlanır; aynı anahtar başka bir bilgisayarda açılmaz. Bilgisayar değiştirirsen bu sayfada anahtarının yanındaki “Bilgisayar değiştirdim” düğmesiyle sıfırlama isteği gönderirsin; istek onaylanınca anahtarı yeni bilgisayarında etkinleştirirsin.</p></details>
-      <details><summary>Hangi sistemlerde çalışır?</summary><p>macOS (Apple Silicon ve Intel) ve Windows 10 / 11 (64 bit) için kurulum dosyası var. Etkinleştirmede bir kez internet gerekir, sonrasında plugin internetsiz çalışır.</p></details>
+      <details><summary>Hangi sistemlerde çalışır?</summary><p>macOS (Apple Silicon ve Intel) ve Windows 10 / 11 (64 bit) için kurulum dosyası var. Etkinleştirmede internet gerekir. Satın alanlarda plugin sonrasında internetsiz çalışır; öğrenci anahtarı ayda en az bir kez internet ister.</p></details>
       <details><summary>Ödemeyi nasıl yapıyorum?</summary><p>Havale / EFT ile. Sipariş oluşturunca hesap bilgisi ve referans kodu çıkar. Açıklamaya kodu yazıp gönder, sonra "Ödemeyi yaptım"a bas.</p></details>
       <details><summary>Anahtarım ne zaman gelir?</summary><p>Ödeme hesaba geçip onaylandığında. Onaylanınca e-postana haber gelir; anahtar ve indirme bağlantıları bu sayfada, satın aldığın hesapla girdiğinde görünür.</p></details>
       <details><summary>Öğrenciler neden ücretsiz alıyor?</summary><p>PHASEFORGE, Berkay Er Academy derslerinde kullanılan araçlardan biri. Dersi devam eden her öğrenci anahtarını bu sayfadan kendisi alır.</p></details>
@@ -560,7 +560,7 @@ async function askReset(key, btn) {
   btn.disabled = true; say('resetMsg', 'İstek gönderiliyor…');
   try {
     const r = (await fn('pluginOrder')({action: 'reset_request', key, reason})).data || {};
-    if (r.ok) { say('resetMsg', 'İsteğin alındı. Onaylanınca anahtarı yeni bilgisayarında etkinleştirebilirsin; eski bilgisayarda plugin çalışmaya devam eder ama yeniden etkinleştirilemez.', 'ok'); renderMine((await fn('pluginLicenceMine')()).data || {}); }
+    if (r.ok) { say('resetMsg', 'İsteğin alındı. Onaylanınca anahtarı yeni bilgisayarında etkinleştirebilirsin; eski bilgisayardaki plugin kilitlenir.', 'ok'); renderMine((await fn('pluginLicenceMine')()).data || {}); }
     else { say('resetMsg', r.code === 'not_bound' ? 'Anahtar henüz hiçbir bilgisayarda etkin değil; doğrudan yeni bilgisayarında etkinleştirebilirsin.' : r.code === 'revoked' ? 'Bu anahtar iptal edilmiş.' : 'İstek gönderilemedi; sayfayı yenile.', 'bad'); btn.disabled = false; }
   } catch (e) { say('resetMsg', errText(e), 'bad'); btn.disabled = false; }
 }
@@ -681,7 +681,7 @@ function renderList(items) {
     const act = el('td'); const box = el('div', 'pf-row');
     if (it.bound) { const r = el('button', 'btn btn-sm ' + (it.reset_requested_at ? 'btn-primary' : 'btn-ghost'), it.reset_requested_at ? 'Sıfırla (istek)' : 'Sıfırla'); r.title = 'Bilgisayar bağını çöz: sahibi başka bilgisayarda etkinleştirebilir'; r.addEventListener('click', () => adminDo('reset', it.key, 'Bu anahtarın bilgisayar bağı çözülsün mü? Sahibi yeni bilgisayarında yeniden etkinleştirebilir.')); box.append(r); }
     if (it.revoked) { const r = el('button', 'btn btn-sm btn-ghost', 'Geri aç'); r.addEventListener('click', () => adminDo('restore', it.key)); box.append(r); }
-    else { const r = el('button', 'btn btn-sm btn-danger', 'İptal et'); r.addEventListener('click', () => adminDo('revoke', it.key, 'Bu anahtar iptal edilsin mi? Yeni etkinleştirme ve indirme kapanır. Daha önce etkinleştirilmiş bilgisayarda plugin çalışmaya devam eder.')); box.append(r); }
+    else { const r = el('button', 'btn btn-sm btn-danger', 'İptal et'); r.addEventListener('click', () => adminDo('revoke', it.key, 'Bu anahtar iptal edilsin mi? Yeni etkinleştirme ve indirme kapanır. Etkin bilgisayarda plugin, internete bağlandıktan sonraki açılışta kilitlenir (öğrencide internetsiz en geç 30 günde). 0.4.0 ve öncesi uzaktan kapanmaz.')); box.append(r); }
     act.append(box); tr.append(act);
     rows.append(tr);
   });
@@ -713,7 +713,7 @@ async function toolKeys(action, uid, question) {
       const add = (label, cls, a, q) => { const b = el('button', 'btn btn-sm ' + cls, label); b.addEventListener('click', () => toolKeys(a, it.uid, q)); box.append(b); };
       if (it.bound) add(it.reset_requested_at ? 'Sıfırla (istek)' : 'Sıfırla', it.reset_requested_at ? 'btn-primary' : 'btn-ghost', 'adminReset', 'Bu anahtarın bilgisayar bağı çözülsün mü? Öğrenci aynı anahtarı yeni bilgisayarında girebilir.');
       if (it.revoked) add('Geri aç', 'btn-ghost', 'adminRestore');
-      else add('İptal et', 'btn-danger', 'adminRevoke', 'Bu anahtar iptal edilsin mi? Yeni etkinleştirme kapanır; daha önce etkinleştirilmiş bilgisayarda araçlar çalışmaya devam eder.');
+      else add('İptal et', 'btn-danger', 'adminRevoke', 'Bu anahtar iptal edilsin mi? Yeni etkinleştirme kapanır; etkin bilgisayarda araçlar, internete bağlandıktan sonraki açılışta kilitlenir (internetsiz en geç 30 günde).');
       act.append(box); tr.append(act); rows.append(tr);
     });
     $('tkCount').textContent = '(' + items.length + ')';

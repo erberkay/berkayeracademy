@@ -62,7 +62,7 @@ const RATE_WINDOW_MS = 10 * 60 * 1000;
 // TOKEN_DAYS gün sonra dolar (internetsiz de kilitlenir); satın alanın onayı dolmaz.
 // MIN_PROTO: bundan eski sürümler YENİ etkinleştirme yapamaz ("update"), çünkü iptali görmezler.
 const TOKEN_DAYS = 30;
-const MIN_PROTO = 0;
+const MIN_PROTO = 2;
 const STUDENT_NOTE = "öğrenci kendisi aldı";
 const RATE_MAX = 12; // IP başına 10 dakikada en çok deneme
 const TICKET_TTL_S = 15 * 60;
