@@ -239,19 +239,25 @@ function readOwnToken(text, machine, product, privateKey) {
   return d && d.p === product && isMachineId(d.m) && d.m === machine ? d : null;
 }
 
-async function renew(db, body, product) {
+/** Onayın sahibi: {code: "ok", doc, old, secret}; iptal / sıfırlama → "ended"; imza bizim değilse "bad". */
+async function holder(db, token, machine, product) {
   const secret = await loadSecret(db, product);
-  if (!secret) return {ok: false, code: "server"};
-  const old = readOwnToken(body.renew, body.machine, product, secret.private_key);
-  if (!old) return {ok: false, code: "bad"};
+  if (!secret) return {code: "server"};
+  const old = readOwnToken(token, machine, product, secret.private_key);
+  if (!old) return {code: "bad"};
   const snap = await db.collection("plugin_licences").where("machine", "==", old.m).limit(20).get();
   const doc = snap.docs.find((d) => d.data().product === product && d.data().revoked !== true && keyId(d.id) === old.k);
-  if (!doc) return {ok: false, code: "ended"};
+  return doc ? {code: "ok", doc, old, secret} : {code: "ended"};
+}
+
+async function renew(db, body, product) {
+  const h = await holder(db, body.renew, body.machine, product);
+  if (h.code !== "ok") return {ok: false, code: h.code};
   const upd = {last_seen_at: FieldValue.serverTimestamp()};
   const version = cleanText(body.version, 20);
   if (version) upd.version = version;
-  await doc.ref.update(upd);
-  return issue(secret.private_key, product, old.m, old.k, doc.data().owner_name || "", doc.data().note === STUDENT_NOTE);
+  await h.doc.ref.update(upd);
+  return issue(h.secret.private_key, product, h.old.m, h.old.k, h.doc.data().owner_name || "", h.doc.data().note === STUDENT_NOTE);
 }
 
 async function activate(db, body, ip) {
@@ -810,7 +816,7 @@ module.exports = {
   _test: {
     normaliseKey, newKey, isMachineId, keyId, signToken, verifyToken, newKeyPair, modulusOf,
     decideActivation, rateStep, makeTicket, readTicket, ticketSecret, cleanText,
-    MIN_PROTO, issue, readOwnToken, activate, adminAction, mine, claim, isPaidStudent, isActiveStudent, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
+    MIN_PROTO, issue, readOwnToken, holder, loadSecret, activate, adminAction, mine, claim, isPaidStudent, isActiveStudent, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
     order, orderAdmin, newOrderRef, PRICES, resetRequest,
     resetCache: () => {
       cachedSecret = null;

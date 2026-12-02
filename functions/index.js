@@ -1954,6 +1954,7 @@ studentTools.setNotifier(({to, subject, text}) => transporter.sendMail({
 exports.studentTools = studentTools.studentTools;
 exports.studentToolDownload = studentTools.studentToolDownload;
 exports.studentToolActivate = studentTools.studentToolActivate;
+exports.toolUpdates = require("./tool-updates").toolUpdates;
 
 exports.verifyAppStorePurchase = appstore.verifyAppStorePurchase;
 exports.verifyLabPurchase = appstore.verifyLabPurchase;

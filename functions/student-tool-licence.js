@@ -122,16 +122,22 @@ async function allow(db, ip) {
 
 const issue = (s, machine, kid, owner) => L.issue(s.private_key, PRODUCT, machine, kid, owner, true);
 
-/** Araçtaki onayı yeniler. İmzası bizim olmayan istek veritabanına hiç gitmez. Süresi dolmuş onay da yenilenebilir. */
-async function renew(db, body) {
+/** Onayın sahibi: {code: "ok", doc, old, s}; iptal / sıfırlama → "ended"; imza bizim değilse "bad" (veritabanına hiç gidilmez). */
+async function holder(db, token, machine) {
   const s = await secret(db);
-  const old = L.readOwnToken(body.renew, body.machine, PRODUCT, s.private_key);
-  if (!old) return {ok: false, code: "bad"};
+  const old = L.readOwnToken(token, machine, PRODUCT, s.private_key);
+  if (!old) return {code: "bad"};
   const snap = await db.collection(COL).where("machine", "==", old.m).limit(20).get();
   const doc = snap.docs.find((d) => d.data().revoked !== true && L.keyId(d.data().key) === old.k);
-  if (!doc) return {ok: false, code: "ended"};
-  await doc.ref.update({last_seen_at: FieldValue.serverTimestamp()});
-  return issue(s, old.m, old.k, doc.data().owner_name || "");
+  return doc ? {code: "ok", doc, old, s} : {code: "ended"};
+}
+
+/** Araçtaki onayı yeniler. Süresi dolmuş onay da yenilenebilir. */
+async function renew(db, body) {
+  const h = await holder(db, body.renew, body.machine);
+  if (h.code !== "ok") return {ok: false, code: h.code};
+  await h.doc.ref.update({last_seen_at: FieldValue.serverTimestamp()});
+  return issue(h.s, h.old.m, h.old.k, h.doc.data().owner_name || "");
 }
 
 async function activate(db, body, ip) {
@@ -180,4 +186,4 @@ const studentToolActivate = onRequest(
     },
 );
 
-module.exports = {studentToolActivate, keyFor, requestReset, admin, _test: {activate, secret, normaliseKey, newKey, PRODUCT, COL}};
+module.exports = {studentToolActivate, keyFor, requestReset, admin, holder, _test: {activate, secret, normaliseKey, newKey, PRODUCT, COL}};
