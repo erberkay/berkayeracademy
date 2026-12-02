@@ -128,7 +128,7 @@ withDb("uçtan uca: anahtar üret → etkinleştir → başka bilgisayar reddi �
   L.resetCache();
 
   // imza anahtarı yokken etkinleştirme "server" der, anahtar üretmez
-  assert.deepEqual(await L.activate(db, {key: "PF-ABCDE-FGHJK-MNPQR-STVWX", machine: M1, product: "phaseforge"}, "1.1.1.1"), {ok: false, code: "server"});
+  assert.deepEqual(await L.activate(db, {proto: 2, key: "PF-ABCDE-FGHJK-MNPQR-STVWX", machine: M1, product: "phaseforge"}, "1.1.1.1"), {ok: false, code: "server"});
 
   const init = await L.adminAction(db, {action: "init"});
   assert.ok(init.created && init.modulus.length === 512);
@@ -143,12 +143,12 @@ withDb("uçtan uca: anahtar üret → etkinleştir → başka bilgisayar reddi �
   assert.notEqual(k1, k2);
 
   // yanlış / bilinmeyen anahtar, bozuk bilgisayar kimliği
-  assert.deepEqual(await L.activate(db, {key: "PF-00000-00000-00000-00000", machine: M1, product: "phaseforge"}, "2.2.2.2"), {ok: false, code: "invalid"});
-  assert.deepEqual(await L.activate(db, {key: k1, machine: "kisa", product: "phaseforge"}, "2.2.2.2"), {ok: false, code: "invalid"});
-  assert.deepEqual(await L.activate(db, {key: k1, machine: M1, product: "baska"}, "2.2.2.2"), {ok: false, code: "invalid"});
+  assert.deepEqual(await L.activate(db, {proto: 2, key: "PF-00000-00000-00000-00000", machine: M1, product: "phaseforge"}, "2.2.2.2"), {ok: false, code: "invalid"});
+  assert.deepEqual(await L.activate(db, {proto: 2, key: k1, machine: "kisa", product: "phaseforge"}, "2.2.2.2"), {ok: false, code: "invalid"});
+  assert.deepEqual(await L.activate(db, {proto: 2, key: k1, machine: M1, product: "baska"}, "2.2.2.2"), {ok: false, code: "invalid"});
 
   // ilk etkinleştirme bağlar ve imzalı token döner
-  const a = await L.activate(db, {key: k1.toLowerCase().replace(/-/g, " "), machine: M1, product: "phaseforge", os: "Mac OSX 15", version: "0.1.0"}, "3.3.3.3");
+  const a = await L.activate(db, {proto: 2, key: k1.toLowerCase().replace(/-/g, " "), machine: M1, product: "phaseforge", os: "Mac OSX 15", version: "0.1.0"}, "3.3.3.3");
   assert.ok(a.ok);
   const p = L.verifyToken(a.token, pub);
   assert.equal(p.p, "phaseforge");
@@ -156,36 +156,50 @@ withDb("uçtan uca: anahtar üret → etkinleştir → başka bilgisayar reddi �
   assert.equal(p.n, "Ayşe Yılmaz");
   assert.equal(p.k, L.keyId(k1));
   // aynı bilgisayar yeniden: yine onay, sayaç artmaz
-  assert.ok((await L.activate(db, {key: k1, machine: M1, product: "phaseforge"}, "3.3.3.3")).ok);
+  assert.ok((await L.activate(db, {proto: 2, key: k1, machine: M1, product: "phaseforge"}, "3.3.3.3")).ok);
   // başka bilgisayar: ret
-  assert.deepEqual(await L.activate(db, {key: k1, machine: M2, product: "phaseforge"}, "3.3.3.3"), {ok: false, code: "used"});
+  assert.deepEqual(await L.activate(db, {proto: 2, key: k1, machine: M2, product: "phaseforge"}, "3.3.3.3"), {ok: false, code: "used"});
   let item = (await L.adminAction(db, {action: "list"})).items.find((x) => x.key === k1);
   assert.ok(item.bound && item.activations === 1 && item.owner_email === "ayse@example.com" && item.os === "Mac OSX 15");
 
+  // yenileme: satın alan / elle üretilen anahtarın onayı dolmaz; başka bilgisayar ve bozuk imza reddedilir
+  const renew = (token, machine) => L.activate(db, {proto: 2, renew: token, machine, product: "phaseforge"}, "3.3.3.3");
+  assert.equal(p.x, undefined);
+  const rn = await renew(a.token, M1);
+  assert.ok(rn.ok && L.verifyToken(rn.token, pub).x === undefined);
+  assert.deepEqual(await renew(a.token, M2), {ok: false, code: "bad"});
+  assert.deepEqual(await renew(a.token.slice(0, -6) + "AAAAAA", M1), {ok: false, code: "bad"});
+  assert.deepEqual(await renew(null, M1), {ok: false, code: "bad"});
+  if (L.MIN_PROTO) assert.deepEqual(await L.activate(db, {key: k1, machine: M1, product: "phaseforge"}, "3.3.3.3"), {ok: false, code: "update"});
+
   // sıfırla → ikinci bilgisayar bağlanır, ilki artık reddedilir
   await L.adminAction(db, {action: "reset", key: k1});
-  assert.ok((await L.activate(db, {key: k1, machine: M2, product: "phaseforge"}, "3.3.3.3")).ok);
-  assert.deepEqual(await L.activate(db, {key: k1, machine: M1, product: "phaseforge"}, "3.3.3.3"), {ok: false, code: "used"});
+  assert.deepEqual(await renew(a.token, M1), {ok: false, code: "ended"}, "sıfırlanan bilgisayar yenileyemez");
+  assert.ok((await L.activate(db, {proto: 2, key: k1, machine: M2, product: "phaseforge"}, "3.3.3.3")).ok);
+  assert.deepEqual(await L.activate(db, {proto: 2, key: k1, machine: M1, product: "phaseforge"}, "3.3.3.3"), {ok: false, code: "used"});
   item = (await L.adminAction(db, {action: "list"})).items.find((x) => x.key === k1);
   assert.ok(item.activations === 2 && item.resets === 1);
 
+  const a2 = await L.activate(db, {proto: 2, key: k1, machine: M2, product: "phaseforge"}, "3.3.3.4");
+  assert.ok((await renew(a2.token, M2)).ok);
   // iptal → kendi bilgisayarında bile yeniden etkinleşmez; geri aç → olur
   await L.adminAction(db, {action: "revoke", key: k1});
-  assert.deepEqual(await L.activate(db, {key: k1, machine: M2, product: "phaseforge"}, "3.3.3.3"), {ok: false, code: "revoked"});
+  assert.deepEqual(await L.activate(db, {proto: 2, key: k1, machine: M2, product: "phaseforge"}, "3.3.3.3"), {ok: false, code: "revoked"});
+  assert.deepEqual(await renew(a2.token, M2), {ok: false, code: "ended"}, "iptal edilen anahtar yenilenmez");
   await L.adminAction(db, {action: "restore", key: k1});
-  assert.ok((await L.activate(db, {key: k1, machine: M2, product: "phaseforge"}, "3.3.3.3")).ok);
+  assert.ok((await L.activate(db, {proto: 2, key: k1, machine: M2, product: "phaseforge"}, "3.3.3.3")).ok);
 
   // aynı anda iki bilgisayar aynı boş anahtarı isterse yalnız biri alır
   const race = await Promise.all([
-    L.activate(db, {key: k2, machine: M1, product: "phaseforge"}, "4.4.4.1"),
-    L.activate(db, {key: k2, machine: M2, product: "phaseforge"}, "4.4.4.2"),
+    L.activate(db, {proto: 2, key: k2, machine: M1, product: "phaseforge"}, "4.4.4.1"),
+    L.activate(db, {proto: 2, key: k2, machine: M2, product: "phaseforge"}, "4.4.4.2"),
   ]);
   assert.equal(race.filter((r) => r.ok).length, 1);
   assert.equal(race.filter((r) => r.code === "used").length, 1);
 
   // deneme sınırı: aynı IP'den RATE_MAX'tan sonrası "rate"
   let last = null;
-  for (let i = 0; i < L.RATE_MAX + 1; i++) last = await L.activate(db, {key: "PF-00000-00000-00000-00000", machine: M1, product: "phaseforge"}, "9.9.9.9");
+  for (let i = 0; i < L.RATE_MAX + 1; i++) last = await L.activate(db, {proto: 2, key: "PF-00000-00000-00000-00000", machine: M1, product: "phaseforge"}, "9.9.9.9");
   assert.deepEqual(last, {ok: false, code: "rate"});
 
   // öğrencinin gördüğü: kendi anahtarı + indirme bağlantıları; başkası hiçbir şey görmez
@@ -212,6 +226,8 @@ withDb("uçtan uca: anahtar üret → etkinleştir → başka bilgisayar reddi �
   assert.ok(got.length >= 1 && new Set(got.map((r) => r.key)).size === 1, "aynı anda iki istek tek anahtar üretir");
   const again2 = await L.claim(db, ogr);
   assert.ok(again2.ok && !again2.created && again2.key === got[0].key, "ikinci kez almak aynı anahtarı verir");
+  const so = L.verifyToken((await L.activate(db, {proto: 2, key: got[0].key, machine: "c".repeat(32), product: "phaseforge"}, "3.3.3.5")).token, pub);
+  assert.equal(so.x - so.t, 30 * 86400, "öğrencinin onayı 30 günlük");
   const mineO = await L.mine(db, ogr, "https://x/d");
   assert.deepEqual(mineO.licences.map((x) => x.key), [again2.key]);
   assert.equal(mineO.downloads.length, 2);
@@ -278,9 +294,9 @@ withDb("satın alma: sipariş → ödedim → admin onayı → anahtar ve indirm
   assert.equal(m.downloads.length, 2);
   assert.deepEqual(await L.order(db, buyer, {action: "create", name: "Ali Veli"}), {ok: false, code: "owned"});
   // satın alınan anahtar da tek bilgisayarda
-  const act = await L.activate(db, {key: a1.key, machine: M1, product: "phaseforge"}, "7.7.7.7");
+  const act = await L.activate(db, {proto: 2, key: a1.key, machine: M1, product: "phaseforge"}, "7.7.7.7");
   assert.ok(act.ok, JSON.stringify(act));
-  assert.deepEqual(await L.activate(db, {key: a1.key, machine: M2, product: "phaseforge"}, "7.7.7.7"), {ok: false, code: "used"});
+  assert.deepEqual(await L.activate(db, {proto: 2, key: a1.key, machine: M2, product: "phaseforge"}, "7.7.7.7"), {ok: false, code: "used"});
 
   // öğrenci satın almaz; red edilen sipariş yeniden açılabilir
   await db.collection("reservations").doc("uid-ogr2").set({payment_confirmed: true, lesson_type: "package"});
@@ -308,7 +324,7 @@ withDb("bilgisayar değişimi: sahibi sıfırlama ister, admin sıfırlar", asyn
   const key = made.created[0].key;
   const me = {uid: "uid-sifir", token: {}};
   assert.deepEqual(await L.order(db, me, {action: "reset_request", key}), {ok: false, code: "not_bound"}, "bağlı değilken istek gerekmez");
-  assert.ok((await L.activate(db, {key, machine: M1, product: "phaseforge"}, "6.6.6.6")).ok);
+  assert.ok((await L.activate(db, {proto: 2, key, machine: M1, product: "phaseforge"}, "6.6.6.6")).ok);
   assert.deepEqual(await L.order(db, {uid: "uid-baska", token: {email: "x@example.com", email_verified: true}}, {action: "reset_request", key}), {ok: false, code: "invalid"}, "başkası isteyemez");
   assert.deepEqual(await L.order(db, me, {action: "reset_request", key, reason: "Yeni Mac"}), {ok: true});
   assert.deepEqual(await L.order(db, me, {action: "reset_request", key}), {ok: true}, "ikinci istek zararsız");
@@ -316,11 +332,11 @@ withDb("bilgisayar değişimi: sahibi sıfırlama ister, admin sıfırlar", asyn
   let row = (await L.adminAction(db, {action: "list"})).items[0];
   assert.ok(row.key === key && row.reset_requested_at && row.reset_reason === "Yeni Mac", "istek listede en üstte");
   // istek tek başına bağı çözmez
-  assert.deepEqual(await L.activate(db, {key, machine: M2, product: "phaseforge"}, "6.6.6.6"), {ok: false, code: "used"});
+  assert.deepEqual(await L.activate(db, {proto: 2, key, machine: M2, product: "phaseforge"}, "6.6.6.6"), {ok: false, code: "used"});
   await L.adminAction(db, {action: "reset", key});
   row = (await L.adminAction(db, {action: "list"})).items.find((x) => x.key === key);
   assert.ok(!row.reset_requested_at && !row.bound);
-  assert.ok((await L.activate(db, {key, machine: M2, product: "phaseforge"}, "6.6.6.6")).ok);
+  assert.ok((await L.activate(db, {proto: 2, key, machine: M2, product: "phaseforge"}, "6.6.6.6")).ok);
 });
 
 withDb("TestFlight (Sandbox) abonesi ücretsiz anahtar alamaz; eskiden alınmışsa listede uyarı", async () => {

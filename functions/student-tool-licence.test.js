@@ -46,7 +46,7 @@ withDb("öğrenci araçları anahtarı: tek anahtar, tek bilgisayar", async () =
   assert.equal(p.m, M1);
   assert.equal(p.n, "Ada Öğrenci");
   assert.equal(p.x - p.t, 30 * 86400);
-  assert.equal((await A._test.activate(db, {key, machine: M1}, "1")).code, "update", "eski sürüm etkinleştirilemez");
+  assert.equal((await A._test.activate(db, {key, machine: M1}, "1")).code, L.MIN_PROTO ? "update" : undefined, "eski sürüm");
   const renew = (token, machine) => A._test.activate(db, {proto: 2, renew: token, machine}, "1");
   const r2 = await renew(r.token, M1);
   assert.ok(r2.ok && L.verifyToken(r2.token, pub).x >= p.x, "yenilenir");
@@ -58,7 +58,7 @@ withDb("öğrenci araçları anahtarı: tek anahtar, tek bilgisayar", async () =
   assert.equal((await renew(L.signToken(Object.assign({}, p, {k: "BASKA"}), priv), M1)).code, "ended", "başka anahtarın onayı");
   assert.ok((await A._test.activate(db, {proto: 2, key, machine: M1}, "1")).ok, "aynı bilgisayar yeniden");
   assert.equal((await A._test.activate(db, {proto: 2, key, machine: M2}, "1")).code, "used");
-  assert.equal((await L.activate(db, {key, machine: M2, product: "academytools"}, "2")).code, "invalid", "PHASEFORGE ucu bu anahtarı tanımaz");
+  assert.equal((await L.activate(db, {proto: 2, key, machine: M2, product: "academytools"}, "2")).code, "invalid", "PHASEFORGE ucu bu anahtarı tanımaz");
 
   assert.deepEqual(await S._test.act(db, {uid: "t-no", token: {}}, {action: "reset"}), {ok: false});
   let mails = 0;

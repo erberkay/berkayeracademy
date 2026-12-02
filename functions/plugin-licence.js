@@ -57,6 +57,13 @@ const DOWNLOADS = {
 // Karışan harfler yok: I, L, O, U
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const RATE_WINDOW_MS = 10 * 60 * 1000;
+// Onayın ömrü: araçlar internet varken günde en çok bir kez kendileri yeniler (POST {proto: 2, renew: onay, machine, product}).
+// İptal edilen ya da sıfırlanan anahtar yenilenmez ("ended") ve plugin bir sonraki açılışta kilitlenir. Öğrencinin onayı ayrıca
+// TOKEN_DAYS gün sonra dolar (internetsiz de kilitlenir); satın alanın onayı dolmaz.
+// MIN_PROTO: bundan eski sürümler YENİ etkinleştirme yapamaz ("update"), çünkü iptali görmezler.
+const TOKEN_DAYS = 30;
+const MIN_PROTO = 0;
+const STUDENT_NOTE = "öğrenci kendisi aldı";
 const RATE_MAX = 12; // IP başına 10 dakikada en çok deneme
 const TICKET_TTL_S = 15 * 60;
 
@@ -217,8 +224,40 @@ async function allowAttempt(db, ip) {
 
 // ───────────────────────────── pluginActivate (HTTP)
 
+function issue(privateKey, product, machine, kid, owner, expires) {
+  const t = Math.floor(Date.now() / 1000);
+  const p = {p: product, m: machine, k: kid, n: cleanText(owner, 80), t};
+  if (expires) p.x = t + TOKEN_DAYS * 86400;
+  return {ok: true, token: signToken(p, privateKey)};
+}
+
+// İmzası bizim olan onayı okur; değilse null. (İmzasız istek veritabanına hiç gitmez.)
+function readOwnToken(text, machine, product, privateKey) {
+  if (typeof text !== "string" || text.length > 4096) return null;
+  const pub = crypto.createPublicKey(privateKey).export({type: "spki", format: "pem"});
+  const d = verifyToken(text.trim(), pub);
+  return d && d.p === product && isMachineId(d.m) && d.m === machine ? d : null;
+}
+
+async function renew(db, body, product) {
+  const secret = await loadSecret(db, product);
+  if (!secret) return {ok: false, code: "server"};
+  const old = readOwnToken(body.renew, body.machine, product, secret.private_key);
+  if (!old) return {ok: false, code: "bad"};
+  const snap = await db.collection("plugin_licences").where("machine", "==", old.m).limit(20).get();
+  const doc = snap.docs.find((d) => d.data().product === product && d.data().revoked !== true && keyId(d.id) === old.k);
+  if (!doc) return {ok: false, code: "ended"};
+  const upd = {last_seen_at: FieldValue.serverTimestamp()};
+  const version = cleanText(body.version, 20);
+  if (version) upd.version = version;
+  await doc.ref.update(upd);
+  return issue(secret.private_key, product, old.m, old.k, doc.data().owner_name || "", doc.data().note === STUDENT_NOTE);
+}
+
 async function activate(db, body, ip) {
   const product = cleanText(body && body.product, 40) || "phaseforge";
+  if (body && body.renew !== undefined) return PRODUCTS[product] ? renew(db, body, product) : {ok: false, code: "bad"};
+  if (MIN_PROTO && !(body && body.proto >= MIN_PROTO)) return {ok: false, code: "update"};
   const key = normaliseKey(body && body.key);
   const machine = body && body.machine;
   if (!PRODUCTS[product] || !key || !isMachineId(machine)) return {ok: false, code: "invalid"};
@@ -243,13 +282,10 @@ async function activate(db, body, ip) {
       upd.activations = FieldValue.increment(1);
     }
     tx.update(ref, upd);
-    return {ok: true, owner: lic.owner_name || ""};
+    return {ok: true, owner: lic.owner_name || "", student: lic.note === STUDENT_NOTE};
   });
   if (!result.ok) return {ok: false, code: result.code};
-  const token = signToken({
-    p: product, m: machine, k: keyId(key), n: cleanText(result.owner, 80), t: Math.floor(Date.now() / 1000),
-  }, secret.private_key);
-  return {ok: true, token};
+  return issue(secret.private_key, product, machine, keyId(key), result.owner, result.student);
 }
 
 const pluginActivate = onRequest(
@@ -354,7 +390,7 @@ async function adminAction(db, data) {
     const items = snap.docs.map((d) => publicView(d.id, d.data()));
     // Öğrencinin kendi aldığı anahtarlar: sahibi artık öğrenci sayılmıyorsa (ör. yalnız TestFlight/Sandbox
     // aboneliği) admin listede uyarı görür ve iptal edebilir.
-    const claimed = snap.docs.filter((d) => d.data().owner_uid && d.data().note === "öğrenci kendisi aldı");
+    const claimed = snap.docs.filter((d) => d.data().owner_uid && d.data().note === STUDENT_NOTE);
     const refs = claimed.map((d) => db.collection("reservations").doc(d.data().owner_uid));
     const recs = refs.length ? await db.getAll(...refs) : [];
     const notStudent = new Set();
@@ -466,7 +502,7 @@ async function claim(db, auth) {
     owner_name: cleanText(res.student_name || (auth.token && auth.token.name) || "", 80),
     owner_email: cleanText(email || res.student_email || "", 120).toLowerCase(),
     owner_uid: uid,
-    note: "öğrenci kendisi aldı",
+    note: STUDENT_NOTE,
     revoked: false, machine: null, activations: 0, resets: 0,
     created_at: FieldValue.serverTimestamp(),
   };
@@ -774,7 +810,7 @@ module.exports = {
   _test: {
     normaliseKey, newKey, isMachineId, keyId, signToken, verifyToken, newKeyPair, modulusOf,
     decideActivation, rateStep, makeTicket, readTicket, ticketSecret, cleanText,
-    activate, adminAction, mine, claim, isPaidStudent, isActiveStudent, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
+    MIN_PROTO, issue, readOwnToken, activate, adminAction, mine, claim, isPaidStudent, isActiveStudent, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
     order, orderAdmin, newOrderRef, PRICES, resetRequest,
     resetCache: () => {
       cachedSecret = null;

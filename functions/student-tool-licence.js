@@ -2,9 +2,9 @@
 // Öğrenci araçlarının seri anahtarı: her öğrenciye TEK anahtar (BE-…), tek bilgisayar; o bilgisayarda bütün araçları açar.
 //   studentTools callable'ının yanıtında öğrencinin anahtarı gelir (ilk bakışta üretilir).
 //   studentToolActivate (HTTP)  POST {proto: 2, key, machine, os, version} → {ok, token}; POST {proto: 2, renew: token, machine} → {ok, token}; GET → {modulus} (araçlara gömülen açık anahtar)
-// İmzalı onay bilgisayarda durur ve TOKEN_DAYS gün geçerlidir; araçlar internet varken günde en çok bir kez kendileri yeniler.
-// İptal edilen ya da sıfırlanan anahtar yenilenmez ("ended"): araç bir sonraki açılışta, internetsiz en geç TOKEN_DAYS günde kilitlenir.
-// proto 2'den eski araçlar etkinleştirilemez ("update"), çünkü onlar onayı süresiz sayar. PHASEFORGE anahtarlarından tamamen ayrıdır.
+// İmzalı onay bilgisayarda durur ve 30 gün geçerlidir; araçlar internet varken günde en çok bir kez kendileri yeniler.
+// İptal edilen ya da sıfırlanan anahtar yenilenmez ("ended"): araç bir sonraki açılışta, internetsiz en geç 30 günde kilitlenir.
+// MIN_PROTO'dan (plugin-licence.js) eski araçlar etkinleştirilemez ("update"), çünkü onlar onayı süresiz sayar. PHASEFORGE anahtarlarından tamamen ayrıdır.
 // Veri (yalnız Admin SDK; firestore.rules'ta karşılığı olmayan koleksiyon istemciye kapalıdır):
 //   student_tool_licences/{uid}   key, owner_name, owner_email, revoked, machine, os, version, activations, resets, …_at
 //   plugin_secrets/academytools   private_key, modulus  (ilk istekte bir kez üretilir, hiç ezilmez)
@@ -17,8 +17,6 @@ const L = require("./plugin-licence")._test;
 
 const PRODUCT = "academytools";
 const COL = "student_tool_licences";
-const PROTO = 2;
-const TOKEN_DAYS = 30;
 
 const group = (s) => "BE-" + [0, 5, 10, 15].map((i) => s.slice(i, i + 5)).join("-");
 function normaliseKey(typed) {
@@ -122,17 +120,13 @@ async function allow(db, ip) {
   });
 }
 
-function issue(s, machine, kid, owner) {
-  const t = Math.floor(Date.now() / 1000);
-  return {ok: true, token: L.signToken({p: PRODUCT, m: machine, k: kid, n: L.cleanText(owner, 80), t, x: t + TOKEN_DAYS * 86400}, s.private_key)};
-}
+const issue = (s, machine, kid, owner) => L.issue(s.private_key, PRODUCT, machine, kid, owner, true);
 
 /** Araçtaki onayı yeniler. İmzası bizim olmayan istek veritabanına hiç gitmez. Süresi dolmuş onay da yenilenebilir. */
 async function renew(db, body) {
   const s = await secret(db);
-  const pub = crypto.createPublicKey(s.private_key).export({type: "spki", format: "pem"});
-  const old = typeof body.renew === "string" && body.renew.length < 4096 ? L.verifyToken(body.renew.trim(), pub) : null;
-  if (!old || old.p !== PRODUCT || !L.isMachineId(old.m) || old.m !== body.machine) return {ok: false, code: "bad"};
+  const old = L.readOwnToken(body.renew, body.machine, PRODUCT, s.private_key);
+  if (!old) return {ok: false, code: "bad"};
   const snap = await db.collection(COL).where("machine", "==", old.m).limit(20).get();
   const doc = snap.docs.find((d) => d.data().revoked !== true && L.keyId(d.data().key) === old.k);
   if (!doc) return {ok: false, code: "ended"};
@@ -141,8 +135,8 @@ async function renew(db, body) {
 }
 
 async function activate(db, body, ip) {
-  if (!body || !(body.proto >= PROTO)) return {ok: false, code: "update"};
-  if (body.renew !== undefined) return renew(db, body);
+  if (body && body.renew !== undefined) return renew(db, body);
+  if (L.MIN_PROTO && !(body && body.proto >= L.MIN_PROTO)) return {ok: false, code: "update"};
   const key = normaliseKey(body && body.key);
   const machine = body && body.machine;
   if (!key || !L.isMachineId(machine)) return {ok: false, code: "invalid"};
