@@ -14,6 +14,7 @@ const {onCall, HttpsError, onRequest} = require("firebase-functions/v2/https");
 const {getFirestore} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
 const {isPaidStudent, makeTicket, readTicket} = require("./plugin-licence")._test;
+const licence = require("./student-tool-licence");
 
 const BUCKET = "ableton-tutorial-plugin";
 const DIR = "plugin/araclar/";
@@ -26,6 +27,10 @@ const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 let isAdminAuth = () => false;
 function setAdminCheck(fn) {
   isAdminAuth = fn;
+}
+let notify = async () => {};
+function setNotifier(fn) {
+  notify = fn;
 }
 
 let cached = null;
@@ -64,7 +69,19 @@ async function list(db, auth, baseUrl, items) {
       url: link(f.file, exp),
     })),
   }));
-  return {ok: true, tools, video: v ? {url: link(v.video, exp - TICKET_TTL_S + VIDEO_TTL_S), poster: v.poster || "", alt: v.alt || ""} : null};
+  const rec = await db.collection("reservations").doc(auth.uid).get();
+  return {ok: true, tools, licence: await licence.keyFor(db, auth, rec.exists ? rec.data().student_name : ""), video: v ? {url: link(v.video, exp - TICKET_TTL_S + VIDEO_TTL_S), poster: v.poster || "", alt: v.alt || ""} : null};
+}
+
+/** {action: "reset"} öğrenci; "admin…" yalnız admin. */
+async function act(db, auth, data) {
+  if (String(data.action).startsWith("admin")) {
+    if (!isAdminAuth(auth)) throw new HttpsError("permission-denied", "Yalnız admin");
+    return licence.admin(db, data);
+  }
+  if (data.action !== "reset") throw new HttpsError("invalid-argument", "Bilinmeyen işlem");
+  if (!await isAllowed(db, auth)) return {ok: false};
+  return licence.requestReset(db, auth, data.reason, notify);
 }
 
 /** "bytes=a-b" → {start, end}; Range yoksa null, karşılanamıyorsa false. Parça en çok VIDEO_CHUNK (tarayıcı gerisini kendisi ister). */
@@ -90,7 +107,10 @@ const studentTools = onCall(
     async (request) => {
       if (!request.auth) throw new HttpsError("unauthenticated", "Giriş gerekli");
       const project = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "ableton-tutorial";
-      return list(getFirestore(), request.auth, `https://europe-west1-${project}.cloudfunctions.net/studentToolDownload`);
+      const db = getFirestore();
+      const data = request.data || {};
+      if (data.action) return act(db, request.auth, data);
+      return list(db, request.auth, `https://europe-west1-${project}.cloudfunctions.net/studentToolDownload`);
     },
 );
 
@@ -145,4 +165,4 @@ const studentToolDownload = onRequest(
     },
 );
 
-module.exports = {studentTools, studentToolDownload, setAdminCheck, _test: {list, resolveTicket, toolSecret, parseRange}};
+module.exports = {studentTools, studentToolDownload, studentToolActivate: licence.studentToolActivate, setAdminCheck, setNotifier, _test: {list, act, resolveTicket, toolSecret, parseRange}};

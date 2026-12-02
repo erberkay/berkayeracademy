@@ -1947,8 +1947,13 @@ exports.pluginOrder = pluginLicence.pluginOrder;
 // Öğrenci araçları: yalnız öğrencinin gördüğü indirme listesi — functions/student-tools.js
 const studentTools = require("./student-tools");
 studentTools.setAdminCheck(isAdminAuth);
+studentTools.setNotifier(({to, subject, text}) => transporter.sendMail({
+  from: `"Berkay Er Academy" <berkayer032@gmail.com>`,
+  to: to === "admin" ? ADMIN_EMAIL : to, subject, text,
+}));
 exports.studentTools = studentTools.studentTools;
 exports.studentToolDownload = studentTools.studentToolDownload;
+exports.studentToolActivate = studentTools.studentToolActivate;
 
 exports.verifyAppStorePurchase = appstore.verifyAppStorePurchase;
 exports.verifyLabPurchase = appstore.verifyLabPurchase;
