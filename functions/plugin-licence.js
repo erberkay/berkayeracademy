@@ -410,7 +410,8 @@ const pluginLicenceAdmin = onCall(
 
 // ───────────────────────────── öğrenci mi?
 // Dersi satın almış öğrenci: reservations/{uid} var, deneme dersi değil ve ödemesi onaylı (havale onayı ya da
-// App Store aboneliği — appstore.js aboneliği payment_confirmed: true yazar). Paket bitse de hak kalır.
+// App Store aboneliği — appstore.js aboneliği payment_confirmed: true yazar). Yeni anahtar ve araçlar için ayrıca
+// dersinin sürmesi gerekir (isActiveStudent); daha önce alınmış PHASEFORGE anahtarı paket bitince de çalışır.
 // Güvenlik: App Store aboneliği yalnız GERÇEK (Production) satın almaysa sayılır. TestFlight/Xcode satın almaları
 // Sandbox'tır ve bedavadır; appstore.js bunlara da payment_confirmed: true yazar. Herkese açık TestFlight
 // bağlantısıyla bedava "abone" olup ücretsiz anahtar almak böylece kapanır.
@@ -418,6 +419,21 @@ function isPaidStudent(res) {
   if (!res || res.payment_confirmed !== true || !res.lesson_type || res.lesson_type === "trial") return false;
   if (res.lesson_type === "subscription") return !!(res.subscription && res.subscription.environment === "Production");
   return true;
+}
+
+// Paketi tamamlanmış mı: dersi var ama önünde ders kalmamış. Admin panelindeki "paketi tamamlandı" sayımıyla aynı
+// hesap (assets/js/bk-admin.js, finished); biri değişirse öbürü de değişmeli.
+const LIVE_LESSON = new Set(["scheduled", "rescheduled", "frozen", "cancel_requested"]);
+function isFinished(res) {
+  const lessons = (res && Array.isArray(res.lessons)) ? res.lessons : [];
+  return lessons.length > 0 && !lessons.some((l) => l && LIVE_LESSON.has(l.status));
+}
+
+// Şu an öğrenci: ödemesi onaylı ve dersi sürüyor. Süren gerçek abonelikte o ayın dersleri bitmiş olsa da sayılır.
+function isActiveStudent(res) {
+  if (!isPaidStudent(res)) return false;
+  if (res.lesson_type === "subscription" && ["active", "grace"].includes(res.subscription.status)) return true;
+  return !isFinished(res);
 }
 
 async function studentRecord(db, uid) {
@@ -430,7 +446,7 @@ async function studentRecord(db, uid) {
 async function claim(db, auth) {
   const uid = auth.uid;
   const res = await studentRecord(db, uid);
-  if (!isPaidStudent(res)) return {ok: false, code: "not_student"};
+  if (!isActiveStudent(res)) return {ok: false, code: "not_student"};
   const col = db.collection("plugin_licences");
   const own = await col.where("owner_uid", "==", uid).limit(5).get();
   if (!own.empty) {
@@ -499,7 +515,7 @@ async function mine(db, auth, baseUrl) {
       bound: !!d.machine, os: d.os || "", reset_requested: !!d.reset_requested_at,
     });
   });
-  const eligible = licences.length > 0 || isPaidStudent(await studentRecord(db, auth.uid));
+  const eligible = licences.length > 0 || isActiveStudent(await studentRecord(db, auth.uid));
   const downloads = [];
   for (const product of products) {
     const secret = await loadSecret(db, product);
@@ -568,7 +584,7 @@ async function order(db, auth, data) {
 
   if (action === "create") {
     if (await liveLicenceOf(db, uid)) return {ok: false, code: "owned"};
-    if (isPaidStudent(await studentRecord(db, uid))) return {ok: false, code: "student"};
+    if (isActiveStudent(await studentRecord(db, uid))) return {ok: false, code: "student"};
     const name = cleanText(data && data.name, 80);
     if (name.length < 3) return {ok: false, code: "name"};
     const email = auth.token && auth.token.email_verified === true ? String(auth.token.email || "").toLowerCase() : "";
@@ -758,7 +774,7 @@ module.exports = {
   _test: {
     normaliseKey, newKey, isMachineId, keyId, signToken, verifyToken, newKeyPair, modulusOf,
     decideActivation, rateStep, makeTicket, readTicket, ticketSecret, cleanText,
-    activate, adminAction, mine, claim, isPaidStudent, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
+    activate, adminAction, mine, claim, isPaidStudent, isActiveStudent, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
     order, orderAdmin, newOrderRef, PRICES, resetRequest,
     resetCache: () => {
       cachedSecret = null;

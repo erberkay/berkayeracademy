@@ -90,6 +90,22 @@ test("öğrenci kuralı", () => {
   assert.ok(!L.isPaidStudent(null));
 });
 
+test("paketi biten öğrenci alamaz", () => {
+  const r = (statuses, extra) => Object.assign({payment_confirmed: true, lesson_type: "monthly", lessons: statuses.map((status) => ({status}))}, extra);
+  for (const s of ["scheduled", "rescheduled", "frozen", "cancel_requested"]) assert.ok(L.isActiveStudent(r(["completed", s])), s);
+  assert.ok(!L.isActiveStudent(r(["completed", "completed"])));
+  assert.ok(!L.isActiveStudent(r(["completed", "cancelled"])));
+  assert.ok(!L.isActiveStudent(r(["completed"], {lesson_type: "single"})));
+  assert.ok(L.isActiveStudent(r([])), "dersi henüz planlanmamış");
+  assert.ok(!L.isActiveStudent(r(["scheduled"], {payment_confirmed: false})));
+  assert.ok(!L.isActiveStudent(r(["scheduled"], {lesson_type: "trial"})));
+  const sub = (status, environment) => r(["completed"], {lesson_type: "subscription", subscription: {status, environment}});
+  assert.ok(L.isActiveStudent(sub("active", "Production")), "süren abonelik");
+  assert.ok(!L.isActiveStudent(sub("ended", "Production")));
+  assert.ok(!L.isActiveStudent(sub("active", "Sandbox")));
+  assert.ok(!L.isActiveStudent(null));
+});
+
 test("indirme bileti", () => {
   const secret = L.ticketSecret("ozel-anahtar");
   const t = L.makeTicket({u: "uid1", p: "phaseforge", f: "mac", e: 2000}, secret);
@@ -187,6 +203,7 @@ withDb("uçtan uca: anahtar üret → etkinleştir → başka bilgisayar reddi �
   // öğrencinin kendi anahtarını alması
   await db.collection("reservations").doc("uid-ogr").set({payment_confirmed: true, lesson_type: "monthly", student_name: "Zeynep Kaya"});
   await db.collection("reservations").doc("uid-deneme").set({payment_confirmed: false, lesson_type: "trial"});
+  await db.collection("reservations").doc("uid-bitti").set({payment_confirmed: true, lesson_type: "monthly", lessons: [{status: "completed"}]});
   const ogr = {uid: "uid-ogr", token: {email: "Zeynep@Example.com", email_verified: true}};
   assert.deepEqual((await L.mine(db, ogr, "https://x/d")).eligible, true, "öğrenci, anahtarı yokken de hak sahibi görünür");
   assert.equal((await L.mine(db, ogr, "https://x/d")).downloads.length, 0, "anahtar almadan indirme yok");
@@ -201,6 +218,7 @@ withDb("uçtan uca: anahtar üret → etkinleştir → başka bilgisayar reddi �
   const row = (await L.adminAction(db, {action: "list"})).items.find((x) => x.key === again2.key);
   assert.ok(row.owner_name === "Zeynep Kaya" && row.owner_email === "zeynep@example.com");
   assert.deepEqual(await L.claim(db, {uid: "uid-deneme", token: {}}), {ok: false, code: "not_student"}, "deneme dersi alan alamaz");
+  assert.deepEqual(await L.claim(db, {uid: "uid-bitti", token: {}}), {ok: false, code: "not_student"}, "paketi biten alamaz");
   assert.deepEqual(await L.claim(db, {uid: "uid-hic", token: {}}), {ok: false, code: "not_student"}, "rezervasyonu olmayan alamaz");
   assert.equal((await L.mine(db, {uid: "uid-deneme", token: {}}, "https://x/d")).eligible, false);
   await L.adminAction(db, {action: "revoke", key: again2.key});

@@ -1,5 +1,5 @@
 /* eslint-disable max-len */
-// Öğrenci araçları: yalnız dersi satın almış öğrencinin (ve adminin) gördüğü indirme listesi.
+// Öğrenci araçları: yalnız dersi süren, ödemesi onaylı öğrencinin (ve adminin) gördüğü indirme listesi.
 //   studentTools (callable)        öğrenciyse listeyi ve 15 dakikalık indirme bağlantılarını verir; değilse hiçbir şey vermez
 //   studentToolDownload (HTTP)     ?t=<imzalı bilet> → dosyayı herkese kapalı kovadan akıtır
 // Listenin kendisi (adlar, metinler, görseller, dosyalar) kodda DEĞİL, kapalı kovada durur:
@@ -13,7 +13,7 @@ const crypto = require("crypto");
 const {onCall, HttpsError, onRequest} = require("firebase-functions/v2/https");
 const {getFirestore} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
-const {isPaidStudent, makeTicket, readTicket} = require("./plugin-licence")._test;
+const {isActiveStudent, makeTicket, readTicket} = require("./plugin-licence")._test;
 const licence = require("./student-tool-licence");
 
 const BUCKET = "ableton-tutorial-plugin";
@@ -52,7 +52,7 @@ async function toolSecret(db) {
 async function isAllowed(db, auth) {
   if (isAdminAuth(auth)) return true;
   const snap = await db.collection("reservations").doc(auth.uid).get();
-  return isPaidStudent(snap.exists ? snap.data() : null);
+  return isActiveStudent(snap.exists ? snap.data() : null);
 }
 
 async function list(db, auth, baseUrl, items) {
