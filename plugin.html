@@ -117,6 +117,7 @@
   /* Öğrenci araçları: kartlar sunucudan gelir (yalnız öğrenciye); sayfada hazır içerik yok */
   .ar-vid { margin:32px auto 0; width:min(100%,380px); }
   .ar-vid video { display:block; width:100%; aspect-ratio:9 / 16; border-radius:22px; background:#0b0b0e; border:1px solid var(--line); }
+  .ar-key { margin-top:28px; padding:22px 24px; border-radius:20px; background:var(--surface-2); border:1px solid var(--line); } .ar-key h3 { margin:0 0 6px; font-size:18px; }
   .ar-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:36px; }
   .ar-card { display:flex; flex-direction:column; border-radius:20px; background:var(--surface-2); border:1px solid var(--line); overflow:hidden; min-width:0; }
   .ar-shot { margin:0; background:#0b0b0e; border-bottom:1px solid var(--line); aspect-ratio:16 / 9; display:flex; align-items:center; justify-content:center; padding:18px; min-height:0; }
@@ -183,7 +184,13 @@
   <section class="pf-sec pf-sec--tight" id="araclar" aria-labelledby="arH2" hidden>
     <div class="pf-eyebrow"><span class="dot" aria-hidden="true"></span>Yalnız öğrenciler görür</div>
     <h2 class="pf-h2" id="arH2" style="margin-top:16px">Öğrenci araçların.</h2>
-    <p class="pf-sub">Derslerde kullandığımız araçlar, akademi öğrencilerine ücretsiz. Dosyaları başkasıyla paylaşma.</p>
+    <p class="pf-sub">Derslerde kullandığımız araçlar, akademi öğrencilerine ücretsiz. Araçlar sana özel anahtarla açılır; anahtarı ve dosyaları başkasıyla paylaşma.</p>
+    <div class="ar-key" id="arKey" hidden>
+      <h3>Araç anahtarın</h3>
+      <div id="arKeyRow"></div>
+      <p class="pf-note">Tek anahtar bütün öğrenci araçlarını açar ve tek bilgisayarda çalışır. Aracı ilk açtığında anahtarı kopyala, araçta <b>Paste</b> (Max for Live cihazında <b>PASTE KEY</b>) düğmesine bas. Bir araçta girmen yeter; internet yalnız o an gerekir. PHASEFORGE'un anahtarı ayrıdır.</p>
+      <p class="pf-msg" id="arKeyMsg" role="status"></p>
+    </div>
     <div class="ar-vid" id="arVid" hidden></div>
     <div class="ar-grid" id="arGrid"></div>
     <p class="pf-note">İndirme bağlantıları 15 dakika geçerli. Süresi dolarsa sayfayı yenile.</p>
@@ -354,6 +361,14 @@
       <h3>Anahtarlar <span id="count" class="pf-muted"></span></h3>
       <div class="pf-scroll"><table class="pf-table"><thead><tr><th>Sahibi</th><th>Anahtar</th><th>Durum</th><th>Bilgisayar</th><th>Not</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
     </div>
+    <div class="pf-panel">
+      <h3>Öğrenci araçları anahtarları <span id="tkCount" class="pf-muted"></span></h3>
+      <p>Öğrenci bu sayfayı ilk açtığında anahtarı kendiliğinden üretilir. Bilgisayar değiştiren öğrenci sıfırlama ister; isteyen en üstte görünür.</p>
+      <div class="pf-scroll"><table class="pf-table"><thead><tr><th>Öğrenci</th><th>Anahtar</th><th>Durum</th><th>Bilgisayar</th><th></th></tr></thead><tbody id="tkRows"></tbody></table></div>
+      <p id="tkEmpty" class="pf-muted" hidden>Henüz anahtar yok.</p>
+      <div class="pf-row" style="margin-top:12px"><button id="tkReload" class="btn btn-ghost">Listeyi yenile</button></div>
+      <div id="tkMsg" class="pf-msg" role="status"></div>
+    </div>
   </section>
 </main>
 
@@ -442,7 +457,7 @@ let arUid = null;
 async function loadTools(user) {
   arUid = user ? user.uid : null;
   show('araclar', false);
-  $('arGrid').replaceChildren(); $('arVid').replaceChildren(); show('arVid', false);
+  $('arGrid').replaceChildren(); $('arVid').replaceChildren(); $('arKeyRow').replaceChildren(); say('arKeyMsg', ''); show('arVid', false); show('arKey', false);
   if (!user) return;
   try {
     let r = null;
@@ -450,6 +465,7 @@ async function loadTools(user) {
       try { r = (await fn('studentTools')()).data || {}; } catch (e) { if (i === 2) throw e; await new Promise((ok) => setTimeout(ok, 1500 * (i + 1))); }
     }
     if (arUid !== user.uid || r.ok !== true || !(r.tools || []).length) return;
+    renderToolKey(r.licence);
     if (r.video && r.video.url) {
       const v = el('video'); v.controls = true; v.playsInline = true; v.preload = 'none'; v.setAttribute('controlsList', 'nodownload');
       v.setAttribute('aria-label', r.video.alt || 'Tanıtım videosu');
@@ -476,6 +492,33 @@ async function loadTools(user) {
     show('araclar', true);
     if (location.hash === '#araclar') $('araclar').scrollIntoView();
   } catch (e) { /* bölüm gizli kalır */ }
+}
+
+function renderToolKey(l) {
+  const box = $('arKeyRow'); box.replaceChildren();
+  show('arKey', !!l);
+  if (!l) return;
+  const row = el('div', 'pf-key');
+  if (l.revoked) { row.append(el('span', 'pf-tag bad', 'Anahtarın iptal edilmiş'), el('span', null, 'Yanlışlık olduğunu düşünüyorsan bize yaz.')); box.append(row); return; }
+  row.append(el('code', null, l.key));
+  const b = el('button', 'btn btn-sm btn-primary', 'Kopyala'); b.addEventListener('click', () => copy(l.key, b)); row.append(b);
+  row.append(el('span', 'pf-tag ' + (l.bound ? 'ok' : 'warn'), l.bound ? 'Etkin' + (l.os ? ' · ' + l.os : '') : 'Henüz kullanılmadı'));
+  if (l.bound && l.reset_requested) row.append(el('span', 'pf-tag warn', 'Sıfırlama isteğin alındı'));
+  else if (l.bound) {
+    const r = el('button', 'btn btn-sm btn-ghost', 'Bilgisayar değiştirdim');
+    r.addEventListener('click', () => askToolReset(l, r)); row.append(r);
+  }
+  box.append(row);
+}
+async function askToolReset(l, btn) {
+  const reason = window.prompt('Anahtarın yeni bilgisayarına taşınsın. İstersen kısa bir not yaz (örn. yeni Mac aldım):', '');
+  if (reason === null) return;
+  btn.disabled = true; say('arKeyMsg', 'İstek gönderiliyor…');
+  try {
+    const r = (await fn('studentTools')({action: 'reset', reason})).data || {};
+    if (r.ok) { renderToolKey(Object.assign({}, l, {reset_requested: true})); say('arKeyMsg', 'İsteğin alındı. Onaylanınca aynı anahtarı yeni bilgisayarında girebilirsin.', 'ok'); }
+    else { say('arKeyMsg', r.code === 'not_bound' ? 'Anahtar henüz hiçbir bilgisayarda etkin değil; doğrudan yeni bilgisayarında girebilirsin.' : 'İstek gönderilemedi; sayfayı yenile.', 'bad'); btn.disabled = false; }
+  } catch (e) { say('arKeyMsg', errText(e), 'bad'); btn.disabled = false; }
 }
 
 // Hesap durumu → hangi panel: lisans sahibi / öğrenci / açık sipariş / reddedilmiş / satın al
@@ -651,8 +694,37 @@ async function adminDo(action, key, question) {
   try { say('msg', 'İşleniyor…'); await fn('pluginLicenceAdmin')({action, key}); await loadList(); say('msg', 'Tamam.', 'ok'); }
   catch (e) { say('msg', errText(e), 'bad'); }
 }
+// Öğrenci araçlarının anahtarları (admin)
+async function toolKeys(action, uid, question) {
+  if (question && !window.confirm(question)) return;
+  say('tkMsg', action ? 'İşleniyor…' : '');
+  try {
+    const items = ((await fn('studentTools')({action: action || 'adminList', uid: uid || ''})).data || {}).items || [];
+    const rows = $('tkRows'); rows.replaceChildren();
+    items.forEach((it) => {
+      const tr = el('tr');
+      const who = el('td'); who.append(el('div', null, it.owner_name || '—'), el('div', 'pf-muted', it.owner_email || '')); tr.append(who);
+      tr.append(el('td', 'k', it.key));
+      const st = el('td'); st.append(statusTag(it));
+      if (it.reset_requested_at) st.append(el('span', 'pf-tag warn', ' Sıfırlama istedi '), el('div', 'pf-muted', fmtDate(it.reset_requested_at) + (it.reset_reason ? ' · ' + it.reset_reason : '')));
+      tr.append(st);
+      const pc = el('td'); pc.append(el('div', null, it.bound ? (it.os || 'bağlı') : '—')); if (it.bound) pc.append(el('div', 'pf-muted', fmtDate(it.activated_at) + (it.resets ? ' · ' + it.resets + ' sıfırlama' : ''))); tr.append(pc);
+      const act = el('td'), box = el('div', 'pf-row');
+      const add = (label, cls, a, q) => { const b = el('button', 'btn btn-sm ' + cls, label); b.addEventListener('click', () => toolKeys(a, it.uid, q)); box.append(b); };
+      if (it.bound) add(it.reset_requested_at ? 'Sıfırla (istek)' : 'Sıfırla', it.reset_requested_at ? 'btn-primary' : 'btn-ghost', 'adminReset', 'Bu anahtarın bilgisayar bağı çözülsün mü? Öğrenci aynı anahtarı yeni bilgisayarında girebilir.');
+      if (it.revoked) add('Geri aç', 'btn-ghost', 'adminRestore');
+      else add('İptal et', 'btn-danger', 'adminRevoke', 'Bu anahtar iptal edilsin mi? Yeni etkinleştirme kapanır; daha önce etkinleştirilmiş bilgisayarda araçlar çalışmaya devam eder.');
+      act.append(box); tr.append(act); rows.append(tr);
+    });
+    $('tkCount').textContent = '(' + items.length + ')';
+    show('tkEmpty', !items.length);
+    if (action) say('tkMsg', 'Tamam.', 'ok');
+  } catch (e) { say('tkMsg', errText(e), 'bad'); }
+}
+$('tkReload').addEventListener('click', () => toolKeys());
 async function loadAdmin() {
   show('admin', true);
+  toolKeys();
   loadOrders().catch((e) => say('ordMsg', errText(e), 'bad'));
   try {
     const pk = ((await fn('pluginLicenceAdmin')({action: 'publicKey'})).data || {}).modulus;
