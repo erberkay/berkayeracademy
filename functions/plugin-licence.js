@@ -658,7 +658,7 @@ async function order(db, auth, data) {
       const o = res.order;
       await notify({to: "admin", subject: `PHASEFORGE satışı: ${o.ref} · ${o.amount} TL`,
         text: `${o.buyer_name}${o.buyer_email ? " (" + o.buyer_email + ")" : ""} PHASEFORGE için ödemeyi yaptığını bildirdi.\n\n` +
-          `Referans: ${o.ref}\nTutar: ${o.amount} TL\n\nHesaba geldiyse onayla, anahtarı otomatik verilir:\nhttps://berkayeracademy.com/plugin`})
+          `Referans: ${o.ref}\nTutar: ${o.amount} TL\n\nHesaba geldiyse Yönetim paneli > Gelen talepler'den onayla, anahtarı otomatik verilir:\nhttps://berkayeracademy.com/booking`})
           .catch((e) => console.error("plugin order notify", e));
     }
     return res.ok ? {ok: true, order: publicOrder(Object.assign({}, res.order, {status: "paid"}))} : res;
@@ -701,7 +701,7 @@ async function resetRequest(db, auth, data) {
       text: `${d.owner_name || "—"}${d.owner_email ? " (" + d.owner_email + ")" : ""} bilgisayar değiştirdiğini söyleyip anahtarının sıfırlanmasını istiyor.\n\n` +
         `Anahtar: ${key}\nŞu anki bilgisayar: ${d.os || "bilinmiyor"}\nSıfırlama sayısı: ${d.resets || 0}\n` +
         `${cleanText(data && data.reason, 200) ? "Not: " + cleanText(data && data.reason, 200) + "\n" : ""}\n` +
-        `Onaylamak için /plugin'de anahtarın yanındaki "Sıfırla"ya bas:\nhttps://berkayeracademy.com/plugin`})
+        `Onaylamak için Yönetim paneli > Gelen talepler'de "Sıfırla"ya bas:\nhttps://berkayeracademy.com/booking`})
         .catch((e) => console.error("plugin reset notify", e));
   }
   return res.ok ? {ok: true} : {ok: false, code: res.code};

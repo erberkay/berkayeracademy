@@ -244,6 +244,24 @@
     adm_rem_title:             { tr: 'E-posta hatırlatmaları', en: 'Email reminders' },
     adm_rem_welcome:           { tr: 'Hoşgeldin', en: 'Welcome' },
     adm_req_hint:              { tr: 'Onay → takvime işlenir + WhatsApp', en: 'Approve → added to calendar + WhatsApp' },
+    adm_acc_ok_short: { tr: 'Onayla', en: 'Approve' },
+    adm_plg_err: { tr: 'Plugin siparişleri yüklenemedi', en: 'Could not load plug-in orders' },
+    adm_plg_order: { tr: 'Plugin siparişi', en: 'Plug-in order' },
+    adm_plg_paid: { tr: 'Plugin siparişi · ödedim dedi', en: 'Plug-in order · says paid' },
+    adm_plg_pending: { tr: 'Plugin siparişi · ödeme bekleniyor', en: 'Plug-in order · awaiting payment' },
+    adm_plg_pc: { tr: 'Plugin · bilgisayar değişikliği', en: 'Plug-in · new computer' },
+    adm_plg_reset: { tr: 'Sıfırla', en: 'Reset' },
+    adm_plg_closed: { tr: 'Bu kayıt kapanmış; liste yenilendi.', en: 'This item is already closed; list refreshed.' },
+    adm_plg_ask_t: { tr: 'Ödeme hesaba geçti mi?', en: 'Has the payment arrived?' },
+    adm_plg_ask_warn: { tr: 'Alıcı henüz "Ödemeyi yaptım" demedi. Hesabını kontrol etmeden onaylama.', en: 'The buyer has not said they paid yet. Check your account first.' },
+    adm_plg_ask_n: { tr: 'Onaylayınca anahtar üretilir, alıcının hesabına bağlanır ve alıcıya e-posta gider.', en: 'Approving creates the key, links it to the buyer and e-mails them.' },
+    adm_plg_ask_ok: { tr: 'Ödeme geldi, onayla', en: 'Payment arrived, approve' },
+    adm_plg_done: { tr: 'Sipariş onaylandı; anahtar alıcının hesabında.', en: 'Order approved; the key is in the buyer\'s account.' },
+    adm_plg_rs_t: { tr: 'Anahtarın bilgisayar bağı çözülsün mü?', en: 'Release this key from its computer?' },
+    adm_plg_rs_n: { tr: 'Aynı anahtarı yeni bilgisayarında girebilir.', en: 'They can enter the same key on their new computer.' },
+    adm_plg_rs_done: { tr: 'Anahtar sıfırlandı.', en: 'Key reset.' },
+    adm_plg_why: { tr: 'Red nedeni (alıcı görür)', en: 'Reason (the buyer sees it)' },
+    adm_plg_rej: { tr: 'Sipariş reddedildi.', en: 'Order rejected.' },
     adm_req_title:             { tr: 'Gelen talepler', en: 'Incoming requests' },
     adm_rev_label:             { tr: 'Aylık gelir', en: 'Monthly revenue' },
     adm_rev_paid:              { tr: 'öğrenci · ödeme onaylı', en: 'students · payment confirmed' },
@@ -945,6 +963,7 @@ if (_admNarrowMq.addEventListener) _admNarrowMq.addEventListener('change', () =>
 function admStopListeners() {
   [_adminReqUnsub, _adminStudUnsub, _adminAccessUnsub, _adminQAUnsub, _waListUnsub, _waMsgUnsub, _ptAdminUnsub].forEach(u => { if (typeof u === 'function') { try { u(); } catch (e) {} } });
   _adminReqUnsub = _adminStudUnsub = _adminAccessUnsub = _adminQAUnsub = null;
+  clearInterval(_admPlgTimer); _admPlgTimer = null; _admPlg = []; _admPlgErr = ''; _admPlgSeen = null;
   _waListUnsub = _waMsgUnsub = _ptAdminUnsub = null;
   _adminQAAnswerUnsubs.forEach(u => u()); _adminQAAnswerUnsubs = [];
   _admBooted = false; _admLastReqSnap = null; _admStudDocs = []; _admStudLoaded = false;
@@ -1044,6 +1063,8 @@ async function renderAdminPanel() {
       _admAccessDocs = snap.docs;
       if (_admLastReqSnap) renderAdminRequests(_admLastReqSnap);
     }, e => { const c = errId(); toast(`${bkT('adm_acc_err', 'Erişim talepleri yüklenemedi')} (${c}): ${e.message || e.code}`, true); });
+
+  admPlgInit();
 
   // Load active students (real-time)
   _adminStudUnsub = db.collection('reservations').orderBy('created_at','desc').limit(200)
@@ -1817,16 +1838,105 @@ function admRenderAccessRows(reqList) {
     });
 }
 
+// ── Plugin siparişleri ve bilgisayar değişikliği istekleri ──
+// Kayıtlar istemciye kapalı (plugin_orders / plugin_licences); liste yönetici uçlarından okunur. Canlı dinleyici
+// olmadığı için panel açılınca, sekmeye dönünce ve açık dururken 2 dakikada bir tazelenir.
+function admPlgCall(name, data) { return firebase.app().functions('europe-west1').httpsCallable(name)(data).then(r => r.data || {}); }
+async function admPlgLoad() {
+  if (!_user || _user.email !== ADMIN_EMAIL || _bkAdminPreview) return;
+  const jobs = [
+    admPlgCall('pluginLicenceAdmin', { action: 'orders' }).then(d => (d.items || []).filter(o => o.status === 'paid' || o.status === 'pending').map(o => ({ kind: 'order', id: o.uid + o.status, at: o.paid_at || o.created_at || 0, o }))),
+    admPlgCall('pluginLicenceAdmin', { action: 'list' }).then(d => (d.items || []).filter(k => k.reset_requested_at && k.bound && !k.revoked).map(k => ({ kind: 'reset', id: k.key, at: k.reset_requested_at, o: k }))),
+    admPlgCall('studentTools', { action: 'adminList' }).then(d => (d.items || []).filter(k => k.reset_requested_at && k.bound && !k.revoked).map(k => ({ kind: 'tools', id: k.key, at: k.reset_requested_at, o: k }))),
+  ];
+  const res = await Promise.allSettled(jobs);
+  if (!_user || _user.email !== ADMIN_EMAIL) return;
+  const bad = res.find(x => x.status === 'rejected');
+  _admPlgErr = bad ? String((bad.reason && (bad.reason.message || bad.reason.code)) || 'hata') : '';
+  // okunamayan bölümün eski satırları yerinde kalır
+  const kinds = ['order', 'reset', 'tools'];
+  const rank = x => x.kind !== 'order' ? 1 : x.o.status === 'paid' ? 0 : 2;
+  _admPlg = res.flatMap((x, i) => x.status === 'fulfilled' ? x.value : _admPlg.filter(p => p.kind === kinds[i]))
+    .sort((a, b) => rank(a) - rank(b) || (b.at || 0) - (a.at || 0));
+  const ids = new Set(_admPlg.map(x => x.id));
+  if (_admPlgSeen && [...ids].some(i => !_admPlgSeen.has(i))) { try { new Audio('assets/audio/bildirim sesi.wav').play().catch(() => {}); } catch (e) {} }
+  _admPlgSeen = ids;
+  if (_admLastReqSnap) renderAdminRequests(_admLastReqSnap);
+}
+function admPlgInit() {
+  admPlgLoad();
+  if (_admPlgTimer) return;
+  _admPlgTimer = setInterval(() => { if (!document.hidden) admPlgLoad(); }, 120000);
+  if (!window._admPlgVis) {
+    window._admPlgVis = true;
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && _admPlgTimer) admPlgLoad(); });
+  }
+}
+function admRenderPlgRows(reqList) {
+  if (_admPlgErr) {
+    const e = document.createElement('div');
+    e.className = 'adm-empty is-err';
+    e.textContent = bkT('adm_plg_err', 'Plugin siparişleri yüklenemedi') + ': ' + _admPlgErr;
+    reqList.append(e);
+  }
+  const day = ms => ms ? new Date(ms).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  _admPlg.forEach(x => {
+    const o = x.o, isOrder = x.kind === 'order', paid = o.status === 'paid';
+    const who = (isOrder ? o.buyer_name || o.buyer_email : o.owner_name || o.owner_email) || '—';
+    const mail = isOrder ? o.buyer_email : o.owner_email;
+    const ok = admBtn(isOrder ? bkT('adm_acc_ok_short', 'Onayla') : bkT('adm_plg_reset', 'Sıfırla'), 'btn btn-sm btn-primary');
+    const no = isOrder ? admBtn(bkT('adm_reject', 'Reddet'), 'btn btn-sm btn-danger') : null;
+    const busy = b => { ok.disabled = b; if (no) no.disabled = b; };
+    const run = async (name, data, done) => {
+      busy(true);
+      try {
+        const r = await admPlgCall(name, data);
+        if (r.ok === false) toast(bkT('adm_plg_closed', 'Bu kayıt kapanmış; liste yenilendi.'), true); else toast(done);
+        await admPlgLoad();
+      } catch (e) { const c = errId(); toast(`Hata (${c}): ` + (e.message || e.code), true); }
+      busy(false);
+    };
+    const price = `${(Number(o.amount) || 0).toLocaleString('tr-TR')} TL`;
+    const row = admReqRow({ name: who,
+      chip: isOrder ? (paid ? bkT('adm_plg_paid', 'Plugin siparişi · ödedim dedi') : bkT('adm_plg_pending', 'Plugin siparişi · ödeme bekleniyor')) : bkT('adm_plg_pc', 'Plugin · bilgisayar değişikliği'),
+      tone: isOrder ? (paid ? 'ok' : 'warn') : 'accent',
+      lines: [escHtml(mail || '')],
+      meta: (isOrder ? `<span class="adm-tag adm-tag--gold">${escHtml(price)}</span><span class="adm-tag">${escHtml(o.ref)}</span>`
+        : `<span class="adm-tag">${escHtml(o.key)}</span>${o.os ? `<span class="adm-tag">${escHtml(o.os)}</span>` : ''}`) + `<span class="adm-tag">${escHtml(day(x.at))}</span>`,
+      note: isOrder ? '' : (o.reset_reason || ''), actions: no ? [no, ok] : [ok] });
+    ok.onclick = async () => {
+      if (isOrder) {
+        const yes = await admAsk({ eyebrow: bkT('adm_plg_order', 'Plugin siparişi'), title: bkT('adm_plg_ask_t', 'Ödeme hesaba geçti mi?'),
+          body: `<p class="adm-ask-big"><strong>${escHtml(price)} · ${escHtml(o.ref)}</strong></p><p>${escHtml(who)}</p>`
+            + (paid ? '' : `<p class="adm-ask-note">${escHtml(bkT('adm_plg_ask_warn', 'Alıcı henüz "Ödemeyi yaptım" demedi. Hesabını kontrol etmeden onaylama.'))}</p>`)
+            + `<p class="adm-ask-note">${escHtml(bkT('adm_plg_ask_n', 'Onaylayınca anahtar üretilir, alıcının hesabına bağlanır ve alıcıya e-posta gider.'))}</p>`,
+          ok: bkT('adm_plg_ask_ok', 'Ödeme geldi, onayla') });
+        if (yes) run('pluginLicenceAdmin', { action: 'approve', uid: o.uid }, bkT('adm_plg_done', 'Sipariş onaylandı; anahtar alıcının hesabında.'));
+        return;
+      }
+      const yes = await admAsk({ eyebrow: bkT('adm_plg_pc', 'Plugin · bilgisayar değişikliği'), title: bkT('adm_plg_rs_t', 'Anahtarın bilgisayar bağı çözülsün mü?'),
+        body: `<p>${escHtml(who)}</p><p class="adm-ask-note">${escHtml(bkT('adm_plg_rs_n', 'Aynı anahtarı yeni bilgisayarında girebilir.'))}</p>`, ok: bkT('adm_plg_reset', 'Sıfırla') });
+      if (yes) run(x.kind === 'tools' ? 'studentTools' : 'pluginLicenceAdmin', x.kind === 'tools' ? { action: 'adminReset', uid: o.uid } : { action: 'reset', key: o.key }, bkT('adm_plg_rs_done', 'Anahtar sıfırlandı.'));
+    };
+    if (no) no.onclick = async () => {
+      const reason = await showInputModal({ title: bkT('adm_plg_why', 'Red nedeni (alıcı görür)'), defaultVal: 'Ödeme hesaba geçmedi', multiline: true });
+      if (reason !== null) run('pluginLicenceAdmin', { action: 'reject', uid: o.uid, reason: reason.trim() }, bkT('adm_plg_rej', 'Sipariş reddedildi.'));
+    };
+    reqList.append(row);
+  });
+}
+
 function renderAdminRequests(reqSnap) {
   const reqList = document.getElementById('adminRequestsList');
   if (!reqList) return;
-  _admReqCount = reqSnap.size + _admAccessDocs.length;
+  _admReqCount = reqSnap.size + _admAccessDocs.length + _admPlg.length;
   admUpdateCounts();
   admCampRender();
   reqList.innerHTML = '';
+  admRenderPlgRows(reqList);
   admRenderAccessRows(reqList);
   if (reqSnap.empty) {
-    if (!_admAccessDocs.length) reqList.innerHTML = `<div class="adm-empty">${escHtml(window._i18n?.t('bk_no_requests') || 'Bekleyen talep yok.')}</div>`;
+    if (!reqList.childElementCount) reqList.innerHTML = `<div class="adm-empty">${escHtml(window._i18n?.t('bk_no_requests') || 'Bekleyen talep yok.')}</div>`;
     return;
   }
   const sortedDocs = reqSnap.docs.slice().sort((a,b) => (b.data().created_at?.seconds||0) - (a.data().created_at?.seconds||0));
@@ -5208,6 +5318,8 @@ async function acceptRequest(reqId, r, conflicts = new Set(), opts = {}) {
 // ─── Admin dinleyicileri ──────────────────────────────────
 let _adminAccessUnsub = null;   // bekleyen panel erişim talepleri (booking_access_requests) dinleyicisi
 let _admAccessDocs = [];        // son anlık görüntüdeki bekleyen erişim talepleri
+let _admPlg = [];               // /plugin'den gelen açık işler: sipariş + bilgisayar değişikliği (admPlgLoad)
+let _admPlgErr = '', _admPlgTimer = null, _admPlgSeen = null;
 let _adminReqUnsub = null;
 let _adminStudUnsub = null;
 
