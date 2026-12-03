@@ -26,6 +26,9 @@ withDb("güncelleme listesi: yalnız geçerli onayı olan bilgisayar", async () 
   const key = A.newKey();
   const ref = db.collection(A.COL).doc("gunc");
   await ref.set({key, owner_name: "D", revoked: false, machine: m1});
+  const stu = db.collection("reservations").doc("gunc");
+  const paying = {payment_confirmed: true, lesson_type: "monthly", custom_total_price: 10000, lessons: [{status: "scheduled"}]};
+  await stu.set(paying);
   const pkey = L.newKey();
   const pref = db.collection("plugin_licences").doc(pkey);
   await pref.set({product: "phaseforge", owner_name: "B", revoked: false, machine: m2});
@@ -47,6 +50,26 @@ withDb("güncelleme listesi: yalnız geçerli onayı olan bilgisayar", async () 
   const b = await ask({phaseforge: {token: pt, machine: m2}});
   assert.deepEqual([b.tools, b.phaseforge, b.items.map((i) => i.id).join()], ["none", "ok", "p"], "satın alan yalnız PHASEFORGE'u görür");
   assert.ok(!JSON.stringify(b).includes("Araç A"));
+
+  // para vermeyen ya da dersi biten öğrenci: onay "ok" kalır (kurulu araç kilitlenmez), dosya verilmez
+  const none = {ok: true, tools: "ok", phaseforge: "none", items: []};
+  for (const x of [{custom_total_price: 0}, {payment_confirmed: false}, {lesson_type: "trial"}, {lessons: [{status: "completed"}]}]) {
+    await stu.set(Object.assign({}, paying, x));
+    assert.deepEqual(await ask({tools: {token: tt, machine: m1}}), none, JSON.stringify(x));
+  }
+  const both = await ask({tools: {token: tt, machine: m1}, phaseforge: {token: pt, machine: m2}});
+  assert.deepEqual(both.items.map((i) => i.id), ["p"], "PHASEFORGE'u ayrıca satın aldıysa yalnız o");
+  await pref.update({note: "öğrenci kendisi aldı", owner_uid: "gunc"});
+  assert.deepEqual((await ask({phaseforge: {token: pt, machine: m2}})).items, [], "öğrenciyken alınan anahtar");
+  await stu.delete();
+  assert.deepEqual(await ask({tools: {token: tt, machine: m1}}), none, "kaydı silinen öğrenci");
+  require("./plugin-licence").setAdminCheck((a) => a.token.email === "yonetici@x" && a.token.email_verified);
+  await ref.update({owner_email: "yonetici@x"});
+  assert.equal((await ask({tools: {token: tt, machine: m1}})).items.length, 2, "admin");
+  await ref.update({owner_email: "d@x"});
+  require("./plugin-licence").setAdminCheck(() => false);
+  await stu.set(paying);
+  assert.equal((await ask({phaseforge: {token: pt, machine: m2}})).items.length, 1, "para veren öğrenci");
 
   await ref.update({revoked: true});
   assert.deepEqual(await ask({tools: {token: tt, machine: m1}}), {ok: true, tools: "ended", phaseforge: "none", items: []});

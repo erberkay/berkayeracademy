@@ -77,6 +77,10 @@ function setNotifier(fn) {
 function setAdminCheck(fn) {
   isAdminAuth = fn;
 }
+// Giriş bilgisi olmayan uçlar (güncelleyici) için: anahtarın sahibi admin mi
+function isAdminEmail(email) {
+  return !!email && isAdminAuth({token: {email, email_verified: true}});
+}
 
 // ───────────────────────────── saf mantık (plugin-licence.test.js ile sınanır)
 
@@ -457,10 +461,15 @@ const pluginLicenceAdmin = onCall(
 // Güvenlik: App Store aboneliği yalnız GERÇEK (Production) satın almaysa sayılır. TestFlight/Xcode satın almaları
 // Sandbox'tır ve bedavadır; appstore.js bunlara da payment_confirmed: true yazar. Herkese açık TestFlight
 // bağlantısıyla bedava "abone" olup ücretsiz anahtar almak böylece kapanır.
+// Dersi 0 TL olan öğrenci de sayılmaz (panelde "Fiyat düzenle" ile 0 girilmiş): ödemesi "onaylı" görünse bile para vermiyor.
+function isFree(res) {
+  if (res.custom_total_price != null) return !(Number(res.custom_total_price) > 0);
+  return res.custom_lesson_price != null && !(Number(res.custom_lesson_price) > 0);
+}
 function isPaidStudent(res) {
   if (!res || res.payment_confirmed !== true || !res.lesson_type || res.lesson_type === "trial") return false;
   if (res.lesson_type === "subscription") return !!(res.subscription && res.subscription.environment === "Production");
-  return true;
+  return !isFree(res);
 }
 
 // Paketi tamamlanmış mı: dersi var ama önünde ders kalmamış. Admin panelindeki "paketi tamamlandı" sayımıyla aynı
@@ -481,6 +490,13 @@ function isActiveStudent(res) {
 async function studentRecord(db, uid) {
   const snap = await db.collection("reservations").doc(uid).get();
   return snap.exists ? snap.data() : null;
+}
+
+// Bu anahtarla dosya indirilebilir mi? Satın alanın ve adminin elle verdiği anahtar: evet. Öğrencinin ücretsiz aldığı anahtar:
+// yalnız hâlâ para veren, dersi süren öğrenciyse. Kurulu plugin çalışmaya devam eder; burada yalnız indirme kapanır.
+async function mayDownload(db, licence) {
+  if (licence.note !== STUDENT_NOTE || isAdminEmail(licence.owner_email)) return true;
+  return !!licence.owner_uid && isActiveStudent(await studentRecord(db, licence.owner_uid));
 }
 
 // Öğrencinin kendi anahtarını alması: öğrenciyse ve henüz anahtarı yoksa bir anahtar üretip uid'ine bağlar.
@@ -549,14 +565,16 @@ async function mine(db, auth, baseUrl) {
   }
   const licences = [];
   const products = new Set();
-  found.forEach((d, key) => {
-    if (d.revoked === true) return;
-    products.add(d.product);
+  let closed = false;
+  for (const [key, d] of found) {
+    if (d.revoked === true) continue;
+    if (isAdminAuth(auth) || await mayDownload(db, d)) products.add(d.product);
+    else closed = true;
     licences.push({
       key, product: d.product, product_name: (PRODUCTS[d.product] || {}).name || d.product,
       bound: !!d.machine, os: d.os || "", reset_requested: !!d.reset_requested_at,
     });
-  });
+  }
   const eligible = licences.length > 0 || isActiveStudent(await studentRecord(db, auth.uid));
   const downloads = [];
   for (const product of products) {
@@ -569,7 +587,7 @@ async function mine(db, auth, baseUrl) {
       downloads.push({product, os, label: list[os].label, url: baseUrl + "?t=" + encodeURIComponent(ticket)});
     }
   }
-  return {eligible, licences, downloads};
+  return Object.assign({eligible, licences, downloads}, closed && !downloads.length ? {downloads_closed: true} : {});
 }
 
 const pluginLicenceMine = onCall(
@@ -816,7 +834,7 @@ module.exports = {
   _test: {
     normaliseKey, newKey, isMachineId, keyId, signToken, verifyToken, newKeyPair, modulusOf,
     decideActivation, rateStep, makeTicket, readTicket, ticketSecret, cleanText,
-    MIN_PROTO, issue, readOwnToken, holder, loadSecret, activate, adminAction, mine, claim, isPaidStudent, isActiveStudent, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
+    MIN_PROTO, issue, readOwnToken, holder, loadSecret, activate, adminAction, mine, claim, isPaidStudent, isActiveStudent, isAdminEmail, mayDownload, studentRecord, RATE_MAX, RATE_WINDOW_MS, ALPHABET,
     order, orderAdmin, newOrderRef, PRICES, resetRequest,
     resetCache: () => {
       cachedSecret = null;

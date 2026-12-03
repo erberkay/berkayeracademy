@@ -84,6 +84,14 @@ test("öğrenci kuralı", () => {
   assert.ok(!L.isPaidStudent({payment_confirmed: true, lesson_type: "subscription", subscription: {environment: "Sandbox"}}), "TestFlight (Sandbox) aboneliği bedava, sayılmaz");
   assert.ok(!L.isPaidStudent({payment_confirmed: true, lesson_type: "subscription"}), "ortamı bilinmeyen abonelik sayılmaz");
   assert.ok(L.isPaidStudent({payment_confirmed: true, lesson_type: "single"}));
+  const paid = (x) => L.isPaidStudent(Object.assign({payment_confirmed: true, lesson_type: "monthly"}, x));
+  assert.ok(!paid({custom_total_price: 0, custom_lesson_price: 0}), "0 TL'lik ders");
+  assert.ok(!paid({custom_total_price: 0}));
+  assert.ok(!paid({custom_lesson_price: 0}));
+  assert.ok(!paid({custom_total_price: "0"}));
+  assert.ok(paid({custom_total_price: 12000, custom_lesson_price: 2000}));
+  assert.ok(paid({custom_lesson_price: 2500}));
+  assert.ok(L.isPaidStudent({payment_confirmed: true, lesson_type: "subscription", custom_total_price: 0, subscription: {environment: "Production"}}), "abonelikte ücreti Apple tahsil eder");
   assert.ok(!L.isPaidStudent({payment_confirmed: true, lesson_type: "trial"}), "deneme dersi öğrenci sayılmaz");
   assert.ok(!L.isPaidStudent({payment_confirmed: false, lesson_type: "monthly"}), "ödemesi onaylanmamış");
   assert.ok(!L.isPaidStudent({lesson_type: "monthly"}));
@@ -231,6 +239,12 @@ withDb("uçtan uca: anahtar üret → etkinleştir → başka bilgisayar reddi �
   const mineO = await L.mine(db, ogr, "https://x/d");
   assert.deepEqual(mineO.licences.map((x) => x.key), [again2.key]);
   assert.equal(mineO.downloads.length, 2);
+  for (const x of [{custom_total_price: 0}, {lessons: [{status: "completed"}]}]) {
+    await db.collection("reservations").doc("uid-ogr").update(x);
+    const c = await L.mine(db, ogr, "https://x/d");
+    assert.deepEqual([c.licences.length, c.downloads.length, c.downloads_closed], [1, 0, true], "anahtarı var ama artık para vermiyor: indiremez " + JSON.stringify(x));
+    await db.collection("reservations").doc("uid-ogr").set({payment_confirmed: true, lesson_type: "monthly", student_name: "Zeynep Kaya"});
+  }
   const row = (await L.adminAction(db, {action: "list"})).items.find((x) => x.key === again2.key);
   assert.ok(row.owner_name === "Zeynep Kaya" && row.owner_email === "zeynep@example.com");
   assert.deepEqual(await L.claim(db, {uid: "uid-deneme", token: {}}), {ok: false, code: "not_student"}, "deneme dersi alan alamaz");

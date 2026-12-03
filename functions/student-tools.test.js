@@ -26,9 +26,10 @@ withDb("öğrenci araçları: yalnız ödemesi onaylı öğrenci ve admin", asyn
   await res.doc("s-deneme").set({payment_confirmed: true, lesson_type: "trial"});
   await res.doc("s-sandbox").set({payment_confirmed: true, lesson_type: "subscription", subscription: {environment: "Sandbox"}});
   await res.doc("s-bitti").set({payment_confirmed: true, lesson_type: "monthly", lessons: [{status: "completed"}, {status: "cancelled"}]});
+  await res.doc("s-sifir").set({payment_confirmed: true, lesson_type: "monthly", custom_total_price: 0, custom_lesson_price: 0, lessons: [{status: "scheduled"}]});
   // PHASEFORGE'u satın almış ama öğrenci olmayan biri
   await db.collection("plugin_licences").doc("PF-11111-11111-11111-11111").set({product: "phaseforge", owner_uid: "s-alici", revoked: false});
-  for (const uid of ["s-yok", "s-odemedi", "s-deneme", "s-sandbox", "s-bitti", "s-alici"]) {
+  for (const uid of ["s-yok", "s-odemedi", "s-deneme", "s-sandbox", "s-bitti", "s-sifir", "s-alici"]) {
     assert.deepEqual(await T.list(db, {uid, token: {}}, "https://x/d", ITEMS), {ok: false}, uid + " hiçbir şey görmez");
   }
   const ok = await T.list(db, {uid: "s-ok", token: {}}, "https://x/d", ITEMS);
