@@ -2,7 +2,7 @@
    Kurallar ve rakamlar booking.html'den alınmıştır; değişirse ikisi birlikte güncellenir:
    - fiyatlar: LESSON_PRICE / LESSON_PRICE_SINGLE / PACKAGES (arayüz bunları sayfadan okur → {price} …)
    - saat değiştirme: SELF_RESCHED_MIN_MS (5 sa), aynı Pzt–Paz haftası, ders başına bir kez, onaylanınca 1 erteleme hakkı kullanır (hak yoksa kapalı; deneme dersi hariç)
-   - erteleme: N aylık paket = N hak (havuz), ≥24 sa önce (MIN_LEAD_MS), Berkay Er onaylar, ek hak 500 TL
+   - erteleme: N aylık paket = N hak (havuz), ≥2 sa önce (BK_RESCH_LEAD_MS), Berkay Er onaylar, ek hak 500 TL
    - Derse Katıl: 15 dk önce (BK_JOIN_MS) · ders 60 dk · onay/itiraz penceresi 48 sa (BK_CFM_WINDOW_MS)
    - kurallar: RULES_CONSENT_ITEMS (geç kalma 10 dk, devamsızlık, telif, iptal/devir yok)
    - IBAN / banka: burada TUTULMAZ — arayüz booking.html'deki var BK_BANK'ı okur ({iban} {bank}
@@ -41,7 +41,7 @@
     wa: `905523070067`,          // .wa-fab ile aynı (arayüz önce sayfadaki bağlantıyı okur)
     waDisplay: `+90 552 307 00 67`,
     extraCreditPrice: 500,
-    selfChangeH: 5, reschH: 24, joinMin: 15, lessonMin: 60, cfmH: 48, lateMin: 10, trialMinDays: 3,
+    selfChangeH: 5, reschH: 2, joinMin: 15, lessonMin: 60, cfmH: 48, lateMin: 10, trialMinDays: 3,
   };
 
   // [kavram, [ifadeler]] — çok kelimeli ifadeler normalleştirilmiş metinde (her kelimeye ek gelebilir),
@@ -424,9 +424,9 @@
     a: [A(`Kullanılmayan erteleme hakları **paket bitince sona erer**; sonraki pakete aktarılmaz.`, `Unused credits **expire when the package ends**; they don't carry over to the next package.`)],
     actions: [ACT.rules] });
 
-  add({ id: 'resched_24h', avoid: ['@odeme'], pub: true, topic: ['@ertele', '24 saat'], need: [['@ertele'], ['@yakin', '@sonsure', '@engelli', '@arizali', '@kilit', '@olumsuz', 'nn', 'saat', 'kural']],
-    ex: { tr: [`ertelemeyi en geç ne zaman yapmalıyım`, `ertele düğmesi soluk duruyor`, `ertele butonu basılmıyor`, `ertele düğmesi neden çalışmıyor`, `Derse 24 saatten az kaldı erteleyebilir miyim?`, `son dakika erteleme olur mu`, `yarınki dersi erteleyebilir miyim`, `ertele butonu pasif neden`, `ertelemek için kaç saat önce haber vermeliyim`, `derse birkaç saat kaldı ertelemek istiyorum`, `ertele gri görünüyor`, `24 saat kuralı ne`, `bugünkü dersimi erteleyebilir miyim`, `bu akşamki dersi ertelemek istiyorum`, `dersime birkaç saat var ertelenir mi`],
-      en: [`the reschedule button is disabled`, `Can I reschedule with less than 24 hours left?`, `why is the reschedule button disabled`, `24 hour rule`] },
+  add({ id: 'resched_24h', avoid: ['@odeme'], pub: true, topic: ['@ertele', '2 saat', '24 saat'], need: [['@ertele'], ['@yakin', '@sonsure', '@engelli', '@arizali', '@kilit', '@olumsuz', 'nn', 'saat', 'kural']],
+    ex: { tr: [`ertelemeyi en geç ne zaman yapmalıyım`, `ertele düğmesi soluk duruyor`, `ertele butonu basılmıyor`, `ertele düğmesi neden çalışmıyor`, `Derse 24 saatten az kaldı erteleyebilir miyim?`, `Derse 2 saatten az kaldı erteleyebilir miyim?`, `2 saat kuralı ne`, `son dakika erteleme olur mu`, `yarınki dersi erteleyebilir miyim`, `ertele butonu pasif neden`, `ertelemek için kaç saat önce haber vermeliyim`, `derse birkaç saat kaldı ertelemek istiyorum`, `ertele gri görünüyor`, `24 saat kuralı ne`, `bugünkü dersimi erteleyebilir miyim`, `bu akşamki dersi ertelemek istiyorum`, `dersime birkaç saat var ertelenir mi`],
+      en: [`the reschedule button is disabled`, `Can I reschedule with less than 24 hours left?`, `why is the reschedule button disabled`, `24 hour rule`, `2 hour rule`] },
     a: [
       A(`Erteleme en az **{resch_h} saat önce** talep edilir. Sıradaki dersine ({next}) {resch_h} saatten az kaldığı için o ders ertelenemez. Aynı hafta içinde saat değiştirme de dersten {self_h} saat önce kapanır.\n\nAcil bir durum varsa WhatsApp'tan Berkay Er'e yaz.`,
         `Rescheduling must be requested at least **{resch_h} hours ahead**. Your next lesson ({next}) is less than {resch_h} hours away, so it can't be rescheduled. Same-week time changes close {self_h} hours before.\n\nIf it's an emergency, message Berkay Er on WhatsApp.`, 'reschTooSoon'),

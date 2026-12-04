@@ -175,7 +175,7 @@
     var st = stateOf(u, view, wk);
     var F = KB.facts || {};
     var selfH = num('SELF_RESCHED_MIN_MS', F.selfChangeH * 3600e3) / 3600e3;
-    var reschH = num('MIN_LEAD_MS', F.reschH * 3600e3) / 3600e3;
+    var reschH = num('BK_RESCH_LEAD_MS', F.reschH * 3600e3) / 3600e3;
     var joinMin = num('BK_JOIN_MS', F.joinMin * 60e3) / 60e3;
     var cfmH = num('BK_CFM_WINDOW_MS', F.cfmH * 3600e3) / 3600e3;
     var flags = { signedIn: !!u, signedOut: !u, isEn: l === 'en', hasTour: hasTour(), tzDiff: new Date().getTimezoneOffset() !== -180 };
