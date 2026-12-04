@@ -1539,20 +1539,10 @@ exports.studentSelfReschedule = onCall(
         throw new HttpsError("failed-precondition", "Bu dersin saati daha önce değişti; her ders bir kez değiştirilebilir.");
       }
 
-      // Kapalı gün / saat (admin müsaitliği)
-      const settingsSnap = await db.collection("settings").doc("global").get();
-      const settings = settingsSnap.exists ? settingsSnap.data() : {};
-      const dow = new Date(`${newDate}T12:00:00Z`).getUTCDay();
-      if (Array.isArray(settings.available_days) && !settings.available_days.includes(dow)) {
-        throw new HttpsError("failed-precondition", "Seçilen gün ders verilmiyor.");
-      }
-      const blocked = settings.blocked_hours && settings.blocked_hours[dow];
-      if (Array.isArray(blocked) && blocked.includes(newTime)) {
-        throw new HttpsError("failed-precondition", "Seçilen saat kapalı.");
-      }
       // Yalnız öğrencinin kendi diğer dersleriyle çakışma denetlenir. Başka öğrencilerin
-      // dolu saatleri burada reddedilmez: hata mesajı boş saatleri ele verirdi (öğrenci
-      // deneye deneye boşluk bulmasın). Çakışmayı admin onaylarken görür (admApplyTimeChange).
+      // dolu saatleri ve admin'in kapalı gün/saatleri burada reddedilmez: öğrenci ızgarada
+      // doluluk görmez, hata mesajı da boş/kapalı saatleri ele vermesin. Her saat talep olarak
+      // gider; çakışmayı ve kapalı saati admin onaylarken görür (admApplyTimeChange).
       const t = minutesOf(newTime);
       const clash = lessons.some((l, i) => i !== idx && l && l.date === newDate &&
           OCCUPYING_STATUSES.includes(l.status) && slotsClash(t, minutesOf(l.time)));

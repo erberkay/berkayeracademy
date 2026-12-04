@@ -469,6 +469,16 @@
     .bk-wk-picker .av-cell.selected { font-size:12px; }
     .av-cell.is-current { background:rgba(143,200,232,.08); /* tasarım: şu anki ders zemini (token yok) */ border:2px dashed var(--info); color:var(--info); cursor:default; }
     .av-cell.is-soon { background:var(--surface-2); border-color:transparent; color:var(--bar-muted); cursor:not-allowed; }
+    /* Saat değiştirme ızgarası doluluk göstermez: her saat aynı görünür, seçilen saat talep olur */
+    .av-cell.is-open { background:var(--surface-hi); border-color:var(--line); color:var(--fg-3); }
+    .av-cell.is-mine { background:var(--surface-2); border-color:transparent; color:var(--fg-muted); cursor:not-allowed; }
+    @media (hover:hover) { .av-cell.is-open:hover { background:var(--accent-wash); border-color:var(--accent-line-2); color:var(--accent); } }
+    .bk-sc-sw.is-open { background:var(--surface-hi); border:1px solid var(--line); }
+    .bk-sc-sw.is-mine { background:var(--surface-2); outline:1px dashed var(--fg-muted); outline-offset:-1px; }
+    .bk-wk-ask p { margin:0 0 10px; } .bk-wk-ask p:last-child { margin-bottom:0; }
+    .bk-wk-ask-move { padding:10px 12px; border-radius:var(--r-10); background:var(--surface-hi); font-family:var(--ff-mono); font-size:12px; }
+    .bk-wk-ask-move strong { color:var(--accent); }
+    .bk-wk-pnote { margin:0; font-size:12px; line-height:1.45; color:var(--fg-muted); }
     .bk-wk-scol { display:flex; flex-direction:column; gap:14px; padding-top:16px; }
     .bk-wk-sum { display:flex; flex-direction:column; gap:14px; padding:18px; border-radius:var(--r-18); background:var(--bg); border:1px solid var(--line); }
     .bk-wk-sum-k { font-family:var(--ff-mono); font-size:var(--fs-micro); letter-spacing:var(--tr-label); text-transform:uppercase; color:var(--fg-3); }
@@ -3587,36 +3597,25 @@ function bkSelfMovedBadge(l) {
 // Seçici verisi: kapalı gün/saatler + öğrencinin kendi diğer dersleri. Başka
 // öğrencilerin dolu saatleri gösterilmez (booked_slots okunmaz) — öğrenci boş saat
 // avlamasın; çakışmayı Berkay Er onaylarken denetler (admApplyTimeChange).
+// Saat değiştirme ızgarası doluluk göstermez: başka öğrencilerin dersleri ve kapalı gün/saatler
+// yüklenmez; her saat aynı görünür ve seçilen saat Berkay Er'e talep olarak gider (uygunluğa o
+// karar verir). Yalnız öğrencinin kendi diğer dersleri işaretlenir (sunucu onları reddeder).
 async function bkScLoadWeek(lesson, res) {
   const weekDates = bkWeekDates(lesson.date);
-  let availDays = null, blockedHours = {};
   const starts = {}; // date -> [dakika]
-  const addStart = (date, time) => { (starts[date] = starts[date] || []).push(bkMinutes(time)); };
-  const [settingsSnap] = await Promise.all([
-    db.collection('settings').doc('global').get().catch(() => null),
-  ]);
-  if (settingsSnap && settingsSnap.exists) {
-    const sd = settingsSnap.data();
-    if (Array.isArray(sd.available_days)) availDays = sd.available_days;
-    if (sd.blocked_hours && typeof sd.blocked_hours === 'object') blockedHours = sd.blocked_hours;
-  }
   ((res && res.lessons) || []).forEach(x => {
     if (!x || (x.date === lesson.date && x.time === lesson.time)) return;
-    if (SELF_RESCHED_OCCUPYING.includes(x.status) && weekDates.includes(x.date)) addStart(x.date, x.time);
+    if (SELF_RESCHED_OCCUPYING.includes(x.status) && weekDates.includes(x.date)) (starts[x.date] = starts[x.date] || []).push(bkMinutes(x.time));
   });
-  return { availDays, blockedHours, starts };
+  return { starts };
 }
-function bkScBusy(data, date, time) {
-  const dow = dateStrToObj(date).getDay();
-  if (data.availDays !== null && !data.availDays.includes(dow)) return true;
-  const bh = data.blockedHours[dow];
-  if (Array.isArray(bh) && bh.includes(time)) return true;
+function bkScMine(data, date, time) {
   const t = bkMinutes(time);
   return (data.starts[date] || []).some(b => bkSlotsClash(t, b));
 }
 function bkScCellState(lesson, data, date, time, now) {
   if (date === lesson.date && time === lesson.time) return 'current';
-  if (bkScBusy(data, date, time)) return 'busy';
+  if (bkScMine(data, date, time)) return 'mine';
   if (bkTrStart(date, time).getTime() - now < SELF_RESCHED_MIN_MS) return 'soon';
   return 'free';
 }
@@ -4321,11 +4320,12 @@ function bkWkBuildPicker(lesson, compact) {
   root.className = 'bk-wk-picker' + (compact ? ' is-compact' : '');
   const tzS = bkTzDiffers() ? ` · ${bkT('bk_wk_tz_short', `TSİ`)}` : '';
   const legend = `<div class="bk-sc-legend" aria-hidden="true">
-      <span><i class="bk-sc-sw is-free"></i>${bkT('bk_avail_free', `Müsait`)}</span>
+      <span><i class="bk-sc-sw is-open"></i>${bkT('bk_wk_lg_req', `Talep edilebilir`)}</span>
       <span><i class="bk-sc-sw is-current"></i>${bkT('bk_sc_current', `Şu anki dersin`)}</span>
       <span><i class="bk-sc-sw is-soon"></i>${bkT('bk_sc_soon', `5 saatten yakın`)}</span>
-      <span><i class="bk-sc-sw is-busy"></i>${bkT('bk_sc_busy', `Dolu / kapalı`)}</span>
+      <span><i class="bk-sc-sw is-mine"></i>${bkT('bk_wk_lg_mine', `Diğer dersin`)}</span>
     </div>`;
+  const pnote = `<p class="bk-wk-pnote">${bkT('bk_wk_pnote', `Takvimde doluluk gösterilmez. İstediğin saati seç; talep olarak Berkay Er'e gider, uygunsa onaylar.`)}</p>`;
   const gbox = `<div class="bk-gbox bk-wk-gbox">
       <div class="bk-gload">${bkT('bk_avail_loading', `Müsaitlik yükleniyor…`)}</div>
       <div class="bk-gscroll"><table class="bk-grid" hidden></table></div>
@@ -4340,7 +4340,7 @@ function bkWkBuildPicker(lesson, compact) {
   const confirm = `<button type="button" class="btn btn-lg btn-block bk-wk-confirm" disabled></button>`;
   const status = `<span class="sr-only bk-wk-pstatus" aria-live="polite"></span>`;
   if (compact) {
-    root.innerHTML = `${oldnew}${legend}${gbox}<ul class="bk-wk-checks"></ul>${confirm}
+    root.innerHTML = `${oldnew}${legend}${pnote}${gbox}<ul class="bk-wk-checks"></ul>${confirm}
       <p class="bk-wk-foot">${bkTcT('bk_wk_foot_m', `Talebin Berkay Er'e gider; onaylayınca ders taşınır ve 1 erteleme hakkın düşer.`, `Talebin Berkay Er'e gider; onaylayınca ders taşınır.`)}</p>${status}`;
   } else {
     root.id = 'bkWkPicker';
@@ -4350,6 +4350,7 @@ function bkWkBuildPicker(lesson, compact) {
     root.innerHTML = `
       <div class="bk-wk-pcol">
         <div class="bk-wk-phead"><span class="bk-wk-plabel" id="bkWkPickLbl">${bkT('bk_wk_pick_label', `Yeni saat seç · 7 gün × 24 saat`)}${tzS}</span>${legend}</div>
+        ${pnote}
         ${gbox}
       </div>
       <div class="bk-wk-scol">
@@ -4370,7 +4371,7 @@ function bkWkBuildPicker(lesson, compact) {
     root, compact, lesson, key: bkWkKey(lesson), lang: window._i18n?.getLang() || 'tr',
     table: root.querySelector('.bk-grid'), newV: root.querySelector('.bk-wk-newv'), newBox: root.querySelector('.bk-wk-slot--new'),
     checks: root.querySelector('.bk-wk-checks'), confirm: root.querySelector('.bk-wk-confirm'), pstatus: root.querySelector('.bk-wk-pstatus'),
-    cells: [], busy: false, canPrev: null, lockPrev: null,
+    cells: [], busy: false, asking: false, canPrev: null, lockPrev: null,
   };
   ui.confirm.onclick = () => bkWkConfirm();
   return ui;
@@ -4454,7 +4455,7 @@ function bkWkPaintCells(ui, now) {
   const pk = _bkWkPick ? bkWkKey(_bkWkPick) : null;
   const T = {
     current: bkT('bk_sc_current', `Şu anki dersin`), soon: bkT('bk_wk_cell_soon', `5 saatten yakın veya geçmiş`),
-    busy: bkT('bk_wk_cell_closed', `Kapalı`), free: bkT('bk_wk_cell_open', `Seçilebilir`), selected: bkT('bk_avail_sel', `Seçili`),
+    mine: bkT('bk_wk_lg_mine', `Diğer dersin`), free: bkT('bk_wk_lg_req', `Talep edilebilir`), selected: bkT('bk_avail_sel', `Seçili`),
   };
   ui.cells.forEach(cell => {
     const date = cell.dataset.date, time = cell.dataset.time;
@@ -4466,9 +4467,10 @@ function bkWkPaintCells(ui, now) {
     if (cell._bkMark === mark) return;
     cell._bkMark = mark;
     cell.dataset.st = vis;
-    cell.className = 'av-cell ' + { current: 'is-current', soon: 'is-soon', busy: 'busy', free: 'free', selected: 'selected' }[vis];
+    cell.className = 'av-cell ' + { current: 'is-current', soon: 'is-soon', mine: 'is-mine', free: 'is-open', selected: 'selected' }[vis];
     cell.innerHTML = vis === 'current' ? `<span aria-hidden="true">${ui.compact ? '●' : bkT('bk_wk_cell_now', `Şu an`)}</span>`
-      : vis === 'soon' ? `<span aria-hidden="true">—</span>` : vis === 'selected' ? '<span aria-hidden="true">✓</span>' : '';
+      : vis === 'soon' ? `<span aria-hidden="true">—</span>` : vis === 'mine' ? `<span aria-hidden="true">${ui.compact ? '•' : bkT('bk_wk_cell_mine', `Ders`)}</span>`
+      : vis === 'selected' ? '<span aria-hidden="true">✓</span>' : '';
     cell.title = T[vis];
     cell.setAttribute('aria-label', `${bkSlotLabel(date, time)} · ${T[vis]}`);
     cell.setAttribute('aria-checked', sel ? 'true' : 'false');
@@ -4479,6 +4481,8 @@ function bkWkPickCell(ui, cell) {
   _bkWkPick = { date: cell.dataset.date, time: cell.dataset.time };
   bkWkPaintPicker(bkNow());
   bkWkFocusCell(ui, cell, true);
+  // Saate tıklamak talebi başlatır: onay penceresi (Vazgeç'te seçim kalır, düğmeyle yeniden açılır)
+  if (bkWkChecks(ui, bkNow()).can) bkWkConfirm();
 }
 function bkWkChecks(ui, now) {
   const data = bkWkData(ui.key), pk = _bkWkPick, lesson = ui.lesson;
@@ -4486,7 +4490,7 @@ function bkWkChecks(ui, now) {
   const pickLeft = pk ? bkTrStart(pk.date, pk.time).getTime() - now : 0;
   const c1 = lessonLeft >= SELF_RESCHED_MIN_MS;
   const c2 = !!pk && pickLeft >= SELF_RESCHED_MIN_MS;
-  const c3 = !!(pk && data && !bkScBusy(data, pk.date, pk.time) && !(pk.date === lesson.date && pk.time === lesson.time));
+  const c3 = !!(pk && data && !bkScMine(data, pk.date, pk.time) && !(pk.date === lesson.date && pk.time === lesson.time));
   return { c1, c2, c3, lessonLeft, pickLeft, can: c1 && c2 && c3 };
 }
 function bkWkPaintPicker(now) {
@@ -4500,7 +4504,7 @@ function bkWkPaintPicker(now) {
     [k.c2, pk
       ? (compact ? bkT('bk_wk_chk_new_m', `Yeni saat {d} sonra (min. 5 sa)`) : bkT('bk_sc_chk_new', `Yeni saat {d} sonra (en az 5 saat)`)).replace('{d}', bkDurLive(Math.max(0, k.pickLeft), compact))
       : (compact ? bkT('bk_wk_chk_new_empty_m', `Yeni saat en az 5 saat sonra`) : bkT('bk_sc_chk_new_empty', `Yeni saat en az 5 saat sonra olmalı`))],
-    [k.c3, bkT('bk_sc_chk_open', `Kapalı bir saat değil · uygunluğu Berkay Er onaylar`)],
+    [k.c3, bkT('bk_wk_chk_req', `Talep olarak gider · uygunluğu Berkay Er onaylar`)],
     [true, compact ? bkT('bk_wk_chk_week_m', `Aynı hafta · bu dersin tek değişikliği`) : bkT('bk_sc_chk_week', `Aynı hafta içinde · bu dersin tek değişikliği`)],
   ];
   const okT = bkT('bk_wk_chk_ok', `tamam`), noT = bkT('bk_wk_chk_no', `eksik`);
@@ -4508,7 +4512,7 @@ function bkWkPaintPicker(now) {
     `<li class="${ok ? 'is-ok' : ''}"><span class="bk-wk-dot" aria-hidden="true">${ok ? '✓' : '•'}</span><span>${escHtml(txt)}<span class="sr-only"> (${ok ? okT : noT})</span></span></li>`).join(''));
   bkSetText(ui.newV, pk ? bkSlotShort(pk.date, pk.time, compact) : (compact ? bkT('bk_wk_new_ph_m', `Seç`) : bkT('bk_wk_new_ph', `Takvimden seç`)));
   ui.newBox.classList.toggle('is-picked', !!pk);
-  ui.confirm.disabled = ui.busy || !k.can;
+  ui.confirm.disabled = ui.busy || ui.asking || !k.can;
   bkSetText(ui.confirm, ui.busy ? bkT('bk_sc_saving', `Gönderiliyor…`) : compact ? bkT('bk_wk_confirm_m', `Talebi gönder`) : bkT('bk_sc_confirm', `Saat değişikliği talebi gönder`));
   // Tek canlı bölge: onaylanabilirlik ya da ders kilidi değişince bir kez duyurulur
   const locked = !k.c1;
@@ -4637,10 +4641,31 @@ function bkWkRemount() {
     else (_bkWkCards[key] && _bkWkCards[key].btn ? _bkWkCards[key].btn : ui.root).focus({ preventScroll: true });
   }
 }
+// Talep öncesi uyarı: seçilen saat başka bir öğrencinin dersiyle çakışabilir ya da Berkay Er'in
+// programına uymayabilir; bu yüzden saat hemen değişmez, talep olarak gider.
+async function bkWkAskSend(ui) {
+  const pk = _bkWkPick, l = ui.lesson;
+  const body = `<div class="bk-wk-ask"><p class="bk-wk-ask-move">${escHtml(bkSlotLabel(l.date, l.time))} <span aria-hidden="true">→</span><span class="sr-only">→</span> <strong>${escHtml(bkSlotLabel(pk.date, pk.time))}</strong></p>
+    <p>${escHtml(bkT('bk_wk_ask_warn', `Seçtiğin saat başka bir öğrencinin ders saatiyle çakışabilir ya da Berkay Er'in ders programına uymayabilir. Bu nedenle saatin hemen değişmez; talep olarak Berkay Er'e gönderilir.`))}</p>
+    <p>${escHtml(bkTcT('bk_wk_ask_after', `Onaylanırsa dersin yeni saate taşınır ve 1 erteleme hakkın düşer; onaylanmazsa dersin eski saatinde kalır.`, `Onaylanırsa dersin yeni saate taşınır; onaylanmazsa dersin eski saatinde kalır.`))}</p>
+    <p><strong>${escHtml(bkT('bk_wk_ask_q', `Talebi göndermeyi onaylıyor musun?`))}</strong></p></div>`;
+  return bkConfirm({
+    title: bkT('bk_wk_ask_t', `Saat değişikliği talebi`),
+    body,
+    ok: bkT('bk_wk_ask_ok', `Evet, talebi gönder`),
+    cancel: bkT('bk_sc_cancel', `Vazgeç`),
+  });
+}
 async function bkWkConfirm() {
   const ui = _bkWkUI;
-  if (!ui || ui.busy || !_bkWkPick) return;
+  if (!ui || ui.busy || ui.asking || !_bkWkPick) return;
   if (!bkWkChecks(ui, bkNow()).can) return;
+  ui.asking = true;
+  bkWkPaintPicker(bkNow());
+  const yes = await bkWkAskSend(ui);
+  ui.asking = false;
+  if (_bkWkUI !== ui) return;
+  if (!yes || !_bkWkPick || !bkWkChecks(ui, bkNow()).can) { bkWkPaintPicker(bkNow()); return; }
   ui.busy = true;
   bkWkPaintPicker(Date.now());
   const from = { date: ui.lesson.date, time: ui.lesson.time }, pick = { ..._bkWkPick };

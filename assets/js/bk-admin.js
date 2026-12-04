@@ -5180,6 +5180,15 @@ async function admApplyTimeChange(reqRef, r) {
   const clash = day.docs.some(d => d.id !== oldId && bkSlotsClash(t, bkMinutes(d.data().time))) ||
     lessons.some((l, i) => i !== idx && l && l.date === r.new_date && SELF_RESCHED_OCCUPYING.includes(l.status) && bkSlotsClash(t, bkMinutes(l.time)));
   if (clash && !confirm(bkT('adm_rq_tc_clash', 'Yeni saat artık dolu ya da başka bir dersle çakışıyor. Yine de taşınsın mı?'))) return false;
+  // Öğrenci ızgarada kapalı gün/saat görmez (her saat talep olabilir): kapalı saate düşen talep burada sorulur
+  if (!clash) {
+    const gs = await db.collection('settings').doc('global').get().catch(() => null);
+    const sd = gs && gs.exists ? gs.data() : {};
+    const dow = dateStrToObj(r.new_date).getDay();
+    const offDay = Array.isArray(sd.available_days) && !sd.available_days.includes(dow);
+    const offHour = !!(sd.blocked_hours && Array.isArray(sd.blocked_hours[dow]) && sd.blocked_hours[dow].includes(r.new_time));
+    if ((offDay || offHour) && !confirm(bkT('adm_rq_tc_closed', 'Yeni saat kapalı gün/saatlerine denk geliyor. Yine de taşınsın mı?'))) return false;
+  }
   let consume = false;
   if (r.uses_credit && credit > 0) {
     const name = resData.student_name || resData.student_email || bkT('adm_student', 'Öğrenci');
