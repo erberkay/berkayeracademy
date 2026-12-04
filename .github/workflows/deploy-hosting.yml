@@ -1,0 +1,41 @@
+# main'e her push'ta Firebase Hosting'e (canlı site) otomatik deploy.
+# Yalnız hosting: Cloud Functions ve Firestore kuralları yine elle deploy edilir
+# (functions/.env.ableton-tutorial repoda yok).
+# Gereken tek ayar: GitHub → Settings → Secrets and variables → Actions →
+# FIREBASE_SERVICE_ACCOUNT = "Firebase Hosting Admin" rollü servis hesabının JSON anahtarı.
+# Secret yoksa iş sessizce atlanır (kırmızı X çıkmaz).
+name: Deploy hosting
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'tools/**'
+      - 'docs/**'
+      - 'functions/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-hosting
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Secret var mı
+        id: check
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$SA" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "FIREBASE_SERVICE_ACCOUNT tanımlı değil, deploy atlandı."; fi
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ok == 'true'
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        if: steps.check.outputs.ok == 'true'
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: ableton-tutorial
