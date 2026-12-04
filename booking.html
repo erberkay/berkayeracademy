@@ -6214,7 +6214,7 @@ async function renderDashboard() {
   // Plan ended or all lessons cancelled: show summary only.
   // end_date tek başına plan bitti demek değildir: dersler ertelenip / taşınıp end_date'in ötesine
   // geçebilir (eski kayıtlarda end_date güncellenmedi). Bugün ya da sonrasında aktif dersi olan plan sürer.
-  const hasActiveLesson = lessons.some(l => (l.status === 'scheduled' || l.status === 'rescheduled' || l.status === 'frozen') && l.date >= today);
+  const hasActiveLesson = lessons.some(l => BK_LIVE_LESSON.includes(l.status) && l.date >= today);
   const planEnded = !hasActiveLesson && !!res.end_date && res.end_date < today;
   const allCancelled = !hasActiveLesson;
   if (planEnded || allCancelled) {
@@ -7185,11 +7185,14 @@ function applySlotMovesToBatch(batch, moves, studentUid) {
 }
 
 // ─── Reservation active check ─────────────────────────────
+// Paketi sürdüren ders durumları: dondurulan ve iptal talebi bekleyen ders de paket bitti demek değildir.
+// Giriş kontrolü (isReservationActive) ile ders paneli (renderDashboard) aynı listeye bakar.
+var BK_LIVE_LESSON = ['scheduled', 'rescheduled', 'frozen', 'cancel_requested'];
 function isReservationActive(data) {
   const todayStr = toDateStr(new Date());
   // end_date'e bakılmaz: ertelenen / taşınan dersler end_date'in ötesine geçebilir (bkz. dashboard)
   const lessons = data.lessons || [];
-  return lessons.some(l => (l.status === 'scheduled' || l.status === 'rescheduled') && l.date >= todayStr);
+  return lessons.some(l => BK_LIVE_LESSON.includes(l.status) && l.date >= todayStr);
 }
 
 
