@@ -5070,6 +5070,12 @@ async function adminCancelSingleLesson(studentUid, lessonIdx, allLessons, lesson
 
 // Tek dersin +7 gün planı (onay penceresi, talep satırı önizlemesi ve yazım aynı hesabı kullanır):
 // hedef ders 'rescheduled' olur, yeni yerine denk gelen dersler de zincirleme 1 hafta kayar.
+// Dersler taşınınca paketin bitişi (end_date) son aktif derse uzar — öğrenci paneli eski
+// end_date'i geçmiş planı "bitti" saymasın. Yalnız ileri uzatır, kısaltmaz.
+function admEndDatePatch(res, lessons) {
+  const last = (lessons || []).filter(l => l && l.date && l.status !== 'cancelled').map(l => l.date).sort().pop();
+  return last && (!res || !res.end_date || last > res.end_date) ? { end_date: last } : {};
+}
 function admPlanReschedule(lessons, idx) {
   const updated = lessons.map(l => ({ ...l }));
   const moves = [];
@@ -5115,7 +5121,7 @@ async function adminRescheduleLesson(studentUid, lessonIdx, allLessons, lesson, 
   const consume = a.value === 'use' && credit > 0;
   try {
     const batch = db.batch();
-    const upd = { lessons: updatedLessons };
+    const upd = { lessons: updatedLessons, ...admEndDatePatch(resData, updatedLessons) };
     if (consume) {
       upd.reschedule_credits = consumeRescheduleCredit(resData, lesson.date);
       // reschedule_log: öğrenci panelindeki "Erteleme Hakkı → Geçmiş" satırı (hak gerçekten düştüyse)
@@ -5195,7 +5201,7 @@ async function admApplyTimeChange(reqRef, r) {
     self_changed_at: new Date().toISOString(), self_changed_from: { date: r.lesson_date, time: r.lesson_time },
   });
   const batch = db.batch();
-  const upd = { lessons, last_self_change_at: firebase.firestore.FieldValue.serverTimestamp() };
+  const upd = { lessons, last_self_change_at: firebase.firestore.FieldValue.serverTimestamp(), ...admEndDatePatch(resData, lessons) };
   if (consume) {
     upd.reschedule_credits = consumeRescheduleCredit(resData, r.lesson_date);
     // reschedule_log: öğrenci panelindeki "Erteleme Hakkı → Geçmiş" satırı (via: saat değişikliği)

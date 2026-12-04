@@ -6211,9 +6211,11 @@ async function renderDashboard() {
 
 
 
-  // Plan ended or all lessons cancelled: show summary only
-  const planEnded = res.end_date && res.end_date < today;
+  // Plan ended or all lessons cancelled: show summary only.
+  // end_date tek başına plan bitti demek değildir: dersler ertelenip / taşınıp end_date'in ötesine
+  // geçebilir (eski kayıtlarda end_date güncellenmedi). Bugün ya da sonrasında aktif dersi olan plan sürer.
   const hasActiveLesson = lessons.some(l => (l.status === 'scheduled' || l.status === 'rescheduled' || l.status === 'frozen') && l.date >= today);
+  const planEnded = !hasActiveLesson && !!res.end_date && res.end_date < today;
   const allCancelled = !hasActiveLesson;
   if (planEnded || allCancelled) {
     if (isTrial) { _bkPostTrial = true; bkWithHoursAccess(_user, () => renderAccessView(_user, 'none')); }
@@ -7185,7 +7187,7 @@ function applySlotMovesToBatch(batch, moves, studentUid) {
 // ─── Reservation active check ─────────────────────────────
 function isReservationActive(data) {
   const todayStr = toDateStr(new Date());
-  if (data.end_date && data.end_date < todayStr) return false;
+  // end_date'e bakılmaz: ertelenen / taşınan dersler end_date'in ötesine geçebilir (bkz. dashboard)
   const lessons = data.lessons || [];
   return lessons.some(l => (l.status === 'scheduled' || l.status === 'rescheduled') && l.date >= todayStr);
 }
@@ -7210,7 +7212,7 @@ async function bkWithHoursAccess(user, proceed) {
   renderAccessView(user, 'gate');
 }
 // Yönetim bölümü ayrı dosyada; yalnız yönetici oturumunda yüklenir
-const BK_ADMIN_V = '202612031200';
+const BK_ADMIN_V = '202612041200';
 let _bkAdminLoad = null;
 function bkLoadAdmin() {
   if (_bkAdminLoad) return _bkAdminLoad;
