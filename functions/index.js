@@ -471,10 +471,11 @@ exports.lessonEndFollowUp = onSchedule(
         const match = lessons[matchIdx];
         if (match.package_complete_sent) return; // zaten gönderildi
 
-        // 2) Bu dersten sonra paket içinde scheduled/rescheduled ders var mı?
+        // 2) Bu dersten sonra pakette süren ders var mı? Dondurulan ve iptal talebi bekleyen ders de
+        // paket bitti demek değildir (öğrenci paneli ve giriş kontrolüyle aynı liste).
         const hasMore = lessons.some((l, i) => {
           if (i === matchIdx) return false;
-          if (l.status !== "scheduled" && l.status !== "rescheduled") return false;
+          if (!OCCUPYING_STATUSES.includes(l.status)) return false;
           return l.date > dateStr || (l.date === dateStr && l.time > timeStr);
         });
         if (hasMore) return; // ara ders — bu cron'dan mesaj yok
