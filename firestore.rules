@@ -317,6 +317,10 @@ service cloud.firestore {
           (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rules_v2_accepted_at']) &&
             !('rules_v2_accepted_at' in resource.data) &&
             request.resource.data.rules_v2_accepted_at == request.time) ||
+          // Kural güncellemesi v3 (saat değişikliği 1 erteleme hakkı kullanır) onayı — tek seferlik, sunucu zamanı
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rules_v3_accepted_at']) &&
+            !('rules_v3_accepted_at' in resource.data) &&
+            request.resource.data.rules_v3_accepted_at == request.time) ||
           // Student adds/updates own WhatsApp number. Format kontrolü:
           // 5XXXXXXXXX | 05XXXXXXXXX | 905XXXXXXXXX (Türk hat formatları)
           (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['student_phone']) &&
@@ -543,6 +547,15 @@ service cloud.firestore {
         );
       }
     }
+
+
+    // Plugin lisansı (PHASEFORGE): anahtarlar, imza anahtarı ve deneme sayaçları yalnız Cloud Functions
+    // (Admin SDK) üzerinden okunur/yazılır — functions/plugin-licence.js. İstemciye tamamen kapalı.
+    match /plugin_licences/{doc=**} { allow read, write: if false; }
+    match /plugin_secrets/{doc=**} { allow read, write: if false; }
+    match /plugin_rate/{doc=**} { allow read, write: if false; }
+    match /plugin_claims/{doc=**} { allow read, write: if false; }
+    match /plugin_orders/{doc=**} { allow read, write: if false; }
 
   }
 }

@@ -55,17 +55,22 @@ async function getZoomLink(db) {
  * - Plain-text alternative
  * - Reply-To + List-Unsubscribe headers
  */
-// Ödeme hesapları — booking.html'deki BK_BANKS ile aynı (iki yeri birlikte güncelle).
-// Hangisinin gösterileceğini yönetici panelindeki "Ödeme hesabı" kartı seçer: settings/payment.bank_id.
+// Ödeme hesapları YALNIZ burada (sunucu): öğrenci tarafı sadece settings/payment'taki güncel hesabı görür,
+// başka hesap olduğunu bilmez. Yönetici panelindeki "Ödeme hesabı" kartı paymentBank callable'ını çağırır.
 const BANKS = {
-  vakif: {bank: "VakıfBank", name: "Muhammet Berkay Er", iban: "TR46 0001 5001 5800 7392 5136 44"},
-  garanti: {bank: "Garanti Bankası", name: "Muhammet Berkay Er", iban: "TR35 0006 2000 6870 0006 8982 06"},
+  vakif: {bank: "VakıfBank", name: "Muhammet Berkay Er", iban: "TR46 0001 5001 5800 7392 5136 44", b20: true},
+  garanti: {bank: "Garanti Bankası", name: "Muhammet Berkay Er", iban: "TR35 0006 2000 6870 0006 8982 06", b20: false},
 };
+function bankIdOf(d) {
+  if (!d) return "vakif";
+  if (BANKS[d.bank_id]) return d.bank_id;
+  const raw = String(d.iban || "").replace(/\s+/g, "");
+  return Object.keys(BANKS).find((k) => BANKS[k].iban.replace(/\s+/g, "") === raw) || "vakif";
+}
 async function activeBank(db) {
   try {
     const snap = await db.collection("settings").doc("payment").get();
-    const id = snap.exists ? snap.data().bank_id : null;
-    return BANKS[id] || BANKS.vakif;
+    return BANKS[bankIdOf(snap.exists ? snap.data() : null)];
   } catch (e) {
     console.warn("activeBank", e.message);
     return BANKS.vakif;
@@ -534,7 +539,7 @@ exports.notifyAdminOnNewRequest = onDocumentCreated(
       if (d.type === "reschedule_request") {
         detail = `↺ Erteleme · ${d.lesson_date} ${d.lesson_time} → ${d.new_date}`;
       } else if (d.type === "time_change_request") {
-        detail = `⇄ Saat değişikliği · ${d.lesson_date} ${d.lesson_time} → ${d.new_date} ${d.new_time} (onayın bekleniyor, onaylanırsa 1 erteleme hakkı düşer)`;
+        detail = `⇄ Saat değişikliği · ${d.lesson_date} ${d.lesson_time} → ${d.new_date} ${d.new_time} (onayın bekleniyor, ${d.uses_credit ? "1 hak düşer" : "hak düşmez"})`;
       } else if (d.type === "payment_request") {
         detail = `₺ Ödeme bildirimi · ${(d.total_price || 0).toLocaleString("tr-TR")} TL`;
       } else if (d.type === "extra_lesson") {
@@ -940,6 +945,55 @@ exports.sendCustomEmail = onCall(
 );
 
 // ── Zoom: Create Meeting ────────────────────────────────────────────────────
+// Giriş yapan kullanıcı: settings/payment henüz yoksa / eski biçimdeyse güncel hesabı yazar ve yalnız onu döner.
+exports.paymentInfo = onCall(
+    {region: "europe-west1"},
+    async (request) => {
+      if (!request.auth) throw new HttpsError("unauthenticated", "Giriş gerekli");
+      const ref = getFirestore().collection("settings").doc("payment");
+      const snap = await ref.get();
+      const d = snap.exists ? snap.data() : null;
+      if (d && d.iban && d.bank) return {bank: d.bank, name: d.name, iban: d.iban, b20: d.b20 === true};
+      const b = BANKS[bankIdOf(d)];
+      await ref.set({bank: b.bank, name: b.name, iban: b.iban, b20: b.b20, updated_at: FieldValue.serverTimestamp()});
+      return {bank: b.bank, name: b.name, iban: b.iban, b20: b.b20};
+    },
+);
+
+// Yönetici: ödeme hesabını listeler / değiştirir. Öğrenciye açık settings/payment'a yalnız güncel hesap yazılır.
+exports.paymentBank = onCall(
+    {region: "europe-west1"},
+    async (request) => {
+      if (!isAdminAuth(request.auth)) {
+        throw new HttpsError("permission-denied", "Yetkisiz erişim");
+      }
+      const db = getFirestore();
+      const ref = db.collection("settings").doc("payment");
+      const id = request.data && request.data.id;
+      let current;
+      if (id !== undefined && id !== null) {
+        if (!BANKS[id]) throw new HttpsError("invalid-argument", "Bilinmeyen hesap");
+        const b = BANKS[id];
+        await ref.set({bank: b.bank, name: b.name, iban: b.iban, b20: b.b20,
+          updated_at: FieldValue.serverTimestamp()});
+        current = id;
+      } else {
+        const snap = await ref.get();
+        current = bankIdOf(snap.exists ? snap.data() : null);
+        if (!snap.exists || !snap.data().iban) {
+          // Eski kayıt (bank_id) ya da hiç kayıt yok: öğrencinin okuduğu biçimde yazılır
+          const b = BANKS[current];
+          await ref.set({bank: b.bank, name: b.name, iban: b.iban, b20: b.b20,
+            updated_at: FieldValue.serverTimestamp()});
+        }
+      }
+      return {
+        current,
+        accounts: Object.keys(BANKS).map((k) => ({id: k, bank: BANKS[k].bank, iban: BANKS[k].iban})),
+      };
+    },
+);
+
 exports.createZoomMeeting = onCall(
     {region: "europe-west1"},
     async (request) => {
@@ -1376,8 +1430,10 @@ exports.sendWhatsAppMessage = onCall(
 //   - dersin başlamasına en az 5 saat olmalı, yeni saat de en az 5 saat sonra
 //   - yeni saat dersin olduğu haftada (Pazartesi–Pazar) olmalı
 //   - her ders yalnızca bir kez taşınabilir (self_changed); ders başına tek bekleyen talep
-//   - onaylanınca 1 erteleme hakkı kullanır (deneme dersi hariç): kullanılabilir hak (bekleyen erteleme +
-//     saat talepleri düşülmüş) yoksa talep reddedilir; ödemesi onaylanmamış planda (deneme hariç) kapalı
+//   - 1 erteleme hakkı kullanır (uses_credit; admin onaylayınca düşer): kullanılabilir hakkı
+//     (toplam − bekleyen hak kullanan talepler) olmayan öğrenci talep gönderemez.
+//     Deneme dersinde hak kavramı yoktur; saat değişikliği haksız ve bir kez yapılır.
+//   - ödemesi onaylanmamış planda (deneme hariç) kapalı
 //   - kapalı gün/saatler ve öğrencinin kendi dersleriyle çakışan saatler (60 dk + 30 dk ara) seçilemez;
 //     başka öğrencilerin dolu saatleri öğrenciye gösterilmez, çakışmayı admin onayda görür
 // Saatler İstanbul saatidir (UTC+3, yaz saati uygulaması yok).
@@ -1456,8 +1512,23 @@ exports.studentSelfReschedule = onCall(
       const resSnap = await db.collection("reservations").doc(uid).get();
       if (!resSnap.exists) throw new HttpsError("not-found", "Rezervasyon bulunamadı.");
       const res = resSnap.data();
-      if (res.lesson_type !== "trial" && !res.payment_confirmed) {
+      const isTrial = res.lesson_type === "trial";
+      if (!isTrial && !res.payment_confirmed) {
         throw new HttpsError("failed-precondition", "Ödeme onaylanmadan ders saati değiştirilemez.");
+      }
+      // Saat değişikliği 1 erteleme hakkı kullanır: bekleyen (hak kullanan) talepler düşüldükten
+      // sonra kullanılabilir hak kalmadıysa talep açılmaz.
+      if (!isTrial) {
+        const totalCredits = Object.values(res.reschedule_credits || {})
+            .reduce((a, v) => a + Math.max(0, Number(v) || 0), 0);
+        const heldCredits = pending.docs.map((d) => d.data())
+            .filter((x) => x.type === "reschedule_request" ||
+                (x.type === "time_change_request" && x.uses_credit)).length;
+        if (totalCredits - heldCredits <= 0) {
+          throw new HttpsError("failed-precondition", totalCredits > 0 ?
+            "Erteleme hakkın bekleyen talepte; yanıtlanınca yeniden deneyebilirsin." :
+            "Erteleme hakkın kalmadı. Saat değişikliği 1 erteleme hakkı kullanır; ek hak alabilirsin.");
+        }
       }
       const lessons = Array.isArray(res.lessons) ? res.lessons : [];
       const idx = lessons.findIndex((l) => l && l.date === lessonDate && l.time === lessonTime &&
@@ -1465,19 +1536,6 @@ exports.studentSelfReschedule = onCall(
       if (idx < 0) throw new HttpsError("not-found", "Ders bulunamadı (taşınmış veya iptal edilmiş olabilir).");
       if (lessons[idx].self_changed) {
         throw new HttpsError("failed-precondition", "Bu dersin saati daha önce değişti; her ders bir kez değiştirilebilir.");
-      }
-      // Saat değişikliği onayda 1 erteleme hakkı kullanır (admApplyTimeChange düşer). Bekleyen
-      // erteleme / saat talepleri de birer hak ayırır; hak kalmadıysa talep alınmaz. Deneme dersinde hak yok.
-      if (res.lesson_type !== "trial") {
-        const credits = Object.values(res.reschedule_credits || {})
-            .reduce((a, v) => a + Math.max(0, Number(v) || 0), 0);
-        const reserved = pending.docs.map((d) => d.data())
-            .filter((x) => x.type === "reschedule_request" || x.type === "time_change_request").length;
-        if (credits - reserved <= 0) {
-          throw new HttpsError("failed-precondition", credits > 0 ?
-            "Erteleme hakkın bekleyen bir talepte. Berkay Er yanıtlayınca yeniden deneyebilirsin." :
-            "Erteleme hakkın kalmadı; saat değişikliği de 1 hak kullanır. Ek hak alabilirsin.");
-        }
       }
 
       // Kapalı gün / saat (admin müsaitliği)
@@ -1511,6 +1569,7 @@ exports.studentSelfReschedule = onCall(
         lesson_time: lessonTime,
         new_date: newDate,
         new_time: newTime,
+        uses_credit: !isTrial,
         status: "pending",
         created_at: FieldValue.serverTimestamp(),
       });
@@ -1521,12 +1580,12 @@ exports.studentSelfReschedule = onCall(
           from: `"Berkay Er Academy" <berkayer032@gmail.com>`,
           to: "berkayer032@gmail.com",
           subject: `Saat değişikliği talebi — ${who}`,
-          text: `${who} ders saatinin değişmesini istiyor.\n\nEski: ${trLabel(lessonDate, lessonTime)}\nYeni: ${trLabel(newDate, newTime)}\n\nOnaylarsan ders taşınır ve öğrencinin 1 erteleme hakkı düşer.\nhttps://berkayeracademy.com/booking`,
+          text: `${who} ders saatinin değişmesini istiyor.\n\nEski: ${trLabel(lessonDate, lessonTime)}\nYeni: ${trLabel(newDate, newTime)}\n\n${isTrial ? "Deneme dersi: onaylarsan ders taşınır, hak kullanılmaz." : "Onaylarsan ders taşınır ve 1 erteleme hakkı düşer."}\nhttps://berkayeracademy.com/booking`,
         });
       } catch (e) {
         console.error("time-change request admin email error", e);
       }
-      return {ok: true, pending: true, requestId: reqRef.id, date: newDate, time: newTime};
+      return {ok: true, pending: true, requestId: reqRef.id, date: newDate, time: newTime, usesCredit: !isTrial};
     },
 );
 
@@ -1872,6 +1931,31 @@ exports.confirmLesson = onCall(
 
 // ─── Apple aboneliği (iPhone/Mac uygulaması) — ayrıntı functions/appstore.js ───
 const appstore = require("./appstore");
+// Plugin lisansı (PHASEFORGE): seri anahtarı, tek bilgisayar — functions/plugin-licence.js
+const pluginLicence = require("./plugin-licence");
+pluginLicence.setAdminCheck(isAdminAuth);
+pluginLicence.setNotifier(({to, subject, text}) => transporter.sendMail({
+  from: `"Berkay Er Academy" <berkayer032@gmail.com>`,
+  to: to === "admin" ? ADMIN_EMAIL : to, subject, text,
+}));
+exports.pluginActivate = pluginLicence.pluginActivate;
+exports.pluginLicenceAdmin = pluginLicence.pluginLicenceAdmin;
+exports.pluginLicenceMine = pluginLicence.pluginLicenceMine;
+exports.pluginDownload = pluginLicence.pluginDownload;
+exports.pluginClaim = pluginLicence.pluginClaim;
+exports.pluginOrder = pluginLicence.pluginOrder;
+// Öğrenci araçları: yalnız öğrencinin gördüğü indirme listesi — functions/student-tools.js
+const studentTools = require("./student-tools");
+studentTools.setAdminCheck(isAdminAuth);
+studentTools.setNotifier(({to, subject, text}) => transporter.sendMail({
+  from: `"Berkay Er Academy" <berkayer032@gmail.com>`,
+  to: to === "admin" ? ADMIN_EMAIL : to, subject, text,
+}));
+exports.studentTools = studentTools.studentTools;
+exports.studentToolDownload = studentTools.studentToolDownload;
+exports.studentToolActivate = studentTools.studentToolActivate;
+exports.toolUpdates = require("./tool-updates").toolUpdates;
+
 exports.verifyAppStorePurchase = appstore.verifyAppStorePurchase;
 exports.verifyLabPurchase = appstore.verifyLabPurchase;
 exports.appStoreNotifications = appstore.appStoreNotifications;

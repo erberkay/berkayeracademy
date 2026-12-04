@@ -765,10 +765,10 @@ export function buildStudio(renderer, CONFIG, OPT) {
       g.strokeStyle = 'rgba(255,240,200,.55)'; g.lineWidth = 2;
       for (var r = 40; r < 300; r += 26) { g.beginPath(); g.arc(300, 300, r, 0, Math.PI * 2); g.stroke(); }
       g.fillStyle = '#1a1005'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = '400 92px "Instrument Serif", serif'; g.fillText('Golden', 300, 270); g.fillText('Sound', 300, 360);
+      g.font = '600 84px "BE Display", "Instrument Sans", sans-serif'; g.fillText('Golden', 300, 270); g.fillText('Sound', 300, 360);
     }
     g.fillStyle = '#f2f2f2'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '400 54px "Instrument Serif", serif'; g.fillText(p.title || '', 300, 640);
+    g.font = '600 48px "BE Display", "Instrument Sans", sans-serif'; g.fillText(p.title || '', 300, 640);
     if (p.sub) { g.fillStyle = '#9a9ea6'; g.font = '500 24px "Instrument Sans", sans-serif'; g.fillText(p.sub, 300, 690); }
     g.fillStyle = '#1db954'; g.beginPath(); g.arc(196, 752, 20, 0, 7); g.fill();
     g.fillStyle = '#0d0d10'; g.beginPath(); g.moveTo(189, 741); g.lineTo(189, 763); g.lineTo(207, 752); g.closePath(); g.fill();
@@ -903,7 +903,7 @@ export function buildStudio(renderer, CONFIG, OPT) {
           cx.fillStyle = gr; cx.fillRect(0, 0, 512, 512);
           cx.strokeStyle = 'rgba(255,240,200,.55)'; cx.lineWidth = 2;
           for (var r = 24; r < 260; r += 22) { cx.beginPath(); cx.arc(256, 256, r, 0, 7); cx.stroke(); }
-          cx.fillStyle = '#1a1005'; cx.textAlign = 'center'; cx.font = '400 84px "Instrument Serif", serif';
+          cx.fillStyle = '#1a1005'; cx.textAlign = 'center'; cx.font = '600 76px "BE Display", "Instrument Sans", sans-serif';
           cx.fillText('Golden', 256, 236); cx.fillText('Sound', 256, 318);
         }
         tx.needsUpdate = true;
