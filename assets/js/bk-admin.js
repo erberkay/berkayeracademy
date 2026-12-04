@@ -81,6 +81,13 @@
     adm_checking:              { tr: 'Kontrol ediliyor…', en: 'Checking…' },
     adm_complete_all:          { tr: 'Hepsini tamamla', en: 'Complete all' },
     adm_credits:               { tr: 'Erteleme hakkı', en: 'Reschedule credits' },
+    adm_rl_label: { tr: `Erteleme süresi`, en: `Reschedule notice` },
+    adm_rl_val: { tr: `dersten {h} saat önce`, en: `{h} h before the lesson` },
+    adm_rl_help: { tr: `Öğrenci "Ertele"yi dersten en geç kaç saat önce kullanabilsin? En az 1, en fazla 24 saat. Varsayılan 2 saat.`, en: `How many hours before the lesson can the student still use "Reschedule"? Minimum 1, maximum 24. Default 2 hours.` },
+    adm_rl_input: { tr: `Saat (1–24)`, en: `Hours (1–24)` },
+    adm_rl_bad: { tr: `Erteleme süresi 1 ile 24 saat arasında bir tam sayı olmalı.`, en: `The reschedule notice must be a whole number from 1 to 24 hours.` },
+    adm_rl_ok: { tr: `Erteleme süresi: dersten {h} saat önce`, en: `Reschedule notice: {h} h before the lesson` },
+    adm_rl_err: { tr: `Erteleme süresi kaydedilemedi`, en: `Couldn't save the reschedule notice` },
     adm_custom_price:          { tr: 'Özel fiyat', en: 'Custom price' },
     adm_day_closed:            { tr: 'Kapalı gün', en: 'Closed day' },
     adm_delete:                { tr: 'Sil', en: 'Delete' },
@@ -2873,11 +2880,15 @@ function admRenderStudents() {
           <button type="button" class="adm-linkbtn" data-act="phone" data-adm-focus="${studentUid}:phone">${escHtml(bkT('adm_edit', 'düzenle'))}</button></span>
         <span>${escHtml(bkT('adm_last_reminder', 'Son hatırlatma'))} <span class="adm-warn">${escHtml(lastRem)}</span></span>
         <span>${escHtml(bkT('adm_level', 'Seviye'))} ${ptBtn}</span>
+        ${isTrial ? '' : `<span>${escHtml(bkT('adm_rl_label', 'Erteleme süresi'))} <span class="adm-ok">${escHtml(bkT('adm_rl_val', 'dersten {h} saat önce').replace('{h}', bkReschLeadH(s)))}</span>
+          <button type="button" class="adm-linkbtn" data-act="rlead" data-adm-focus="${studentUid}:rlead">${escHtml(bkT('adm_edit', 'düzenle'))}</button></span>`}
       </div>
       ${s.note ? `<p class="adm-snote">${escHtml(bkT('adm_student_note', 'Öğrenci notu'))}: “${escHtml(s.note)}”</p>` : ''}`;
     left.querySelector('[data-act="phone"]').onclick = () => window.adminEditStudentPhone(studentUid, s.student_phone || '', s.student_name || s.student_email || '');
     const crTile = left.querySelector('[data-act="credits"]');
     if (crTile) crTile.onclick = () => adminGrantRescheduleCredit(studentUid, s);
+    const rlBtn = left.querySelector('[data-act="rlead"]');
+    if (rlBtn) rlBtn.onclick = () => adminEditReschLead(studentUid, s);
 
     // Dersler kutusu: seçim + toplu işlemler + ⋯ menüsü + geçmiş
     const allLessons = s.lessons || [];
@@ -4731,6 +4742,32 @@ function initAdminWhatsAppTest() {
 // Admin: edit a student's WhatsApp number. After save, an inline modal
 // pops up with a pre-filled welcome message and a Send button. Send →
 // modal closes automatically.
+// Öğrenci başına erteleme süresi: "Ertele" dersten en geç kaç saat önce basılabilir (1–24, varsayılan 2).
+// reservations.resched_lead_h — öğrenci paneli (bkReschLeadH) ve asistan bu değeri kullanır.
+async function adminEditReschLead(studentUid, s) {
+  const cur = bkReschLeadH(s);
+  const a = await admAsk({
+    eyebrow: bkT('adm_rl_label', 'Erteleme süresi'),
+    title: s.student_name || s.student_email || bkT('adm_student', 'Öğrenci'),
+    body: `<p class="adm-ask-note">${escHtml(bkT('adm_rl_help', 'Öğrenci "Ertele"yi dersten en geç kaç saat önce kullanabilsin? En az 1, en fazla 24 saat. Varsayılan 2 saat.'))}</p>`,
+    input: { label: bkT('adm_rl_input', 'Saat (1–24)'), placeholder: String(BK_RESCH_LEAD_DEF_H), value: String(cur) },
+    ok: bkT('adm_save', 'Kaydet'),
+  });
+  if (!a) return;
+  const txt = String(a.text || '').trim();
+  const h = Number(txt);
+  if (!/^\d{1,2}$/.test(txt) || h < 1 || h > 24) { toast(bkT('adm_rl_bad', 'Erteleme süresi 1 ile 24 saat arasında bir tam sayı olmalı.'), 'warn'); return; }
+  if (h === cur) return;
+  try {
+    await db.collection('reservations').doc(studentUid).set({ resched_lead_h: h }, { merge: true });
+    toast(bkT('adm_rl_ok', 'Erteleme süresi: dersten {h} saat önce').replace('{h}', h));
+    if (typeof renderAdminPanel === 'function') renderAdminPanel();
+  } catch (e) {
+    const c = typeof errId === 'function' ? errId() : '';
+    toast(`${bkT('adm_rl_err', 'Erteleme süresi kaydedilemedi')} (${c}): ${e.message || e.code || ''}`, true);
+  }
+}
+
 window.adminEditStudentPhone = async function(studentUid, currentPhone, studentName) {
   if (!studentUid) return;
   const _ans = await admAsk({

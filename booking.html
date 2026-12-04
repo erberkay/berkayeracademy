@@ -1879,7 +1879,7 @@
       .bk-todo-n { width:28px; height:28px; }
     }
   </style>
-<script src="assets/js/i18n.js?v=202612021200"></script>
+<script src="assets/js/i18n.js?v=202612051200"></script>
 <script src="assets/js/trial-nav.js?v=202611102000"></script>
 </head>
 <body data-be-intro-first>
@@ -2307,7 +2307,25 @@ function showView(id) {
 
 // ─── Öğrenci kabuğu yardımcıları ──────────────────────────
 // i18n.t() eksik anahtarda anahtarın kendisini döndürür → Türkçe yedek (pkgT ile aynı mantık).
-function bkT(key, fb) { const v = window._i18n?.t(key); return (v && v !== key) ? v : fb; }
+function bkT(key, fb) { const v = window._i18n?.t(key); const r = (v && v !== key) ? v : fb; return (BK_RH_KEYS && BK_RH_KEYS[key]) ? bkRH(r) : r; }
+// Erteleme süresi öğrenciye göre değişir (admin 1–24 saat ayarlar, yoksa 2): bu metinlerdeki
+// "2 saat" / "2 hours" o öğrencinin süresiyle gösterilir. Kural BK_RESCH_LEAD_MS'te (aşağıda).
+var BK_RH_KEYS = { bk_reschedule_2h: 1, bk_resch_why_2h: 1, bk_tour_act_credit_b: 1, bk_welcome_resch_desc: 1,
+  bks_credit_howto_html: 1, bk_rule_notice_desc: 1, bks_resched_body: 1, bks_rc_notice: 1 };
+function bkRH(str) {
+  const h = typeof BK_RESCH_LEAD_MS === 'number' ? Math.round(BK_RESCH_LEAD_MS / 3600e3) : 2;
+  if (h === 2 || typeof str !== 'string') return str;
+  return str.replace(/\b2 saat/g, `${h} saat`).replace(/\b2 hours/g, h === 1 ? '1 hour' : `${h} hours`);
+}
+// Sayfadaki sabit kural metinleri (data-i18n) öğrencinin süresiyle yeniden yazılır
+function bkPaintReschLead() {
+  document.querySelectorAll('[data-i18n="bk_rule_notice_desc"],[data-i18n-html="bks_resched_body"]').forEach(el => {
+    const html = !!el.dataset.i18nHtml, key = el.dataset.i18n || el.dataset.i18nHtml;
+    if (el.dataset.bkRhFb === undefined) el.dataset.bkRhFb = html ? el.innerHTML : el.textContent;
+    const v = bkT(key, el.dataset.bkRhFb);
+    if (html) { if (el.innerHTML !== v) el.innerHTML = v; } else if (el.textContent !== v) el.textContent = v;
+  });
+}
 // Saat değişikliği metinleri: deneme dersinde hak kavramı yok → hak cümlesi olmayan "_trial" metni
 function bkTcT(key, fb, fbTrial) { return (_bkWkCtx && _bkWkCtx.isTrial) ? bkT(key + '_trial', fbTrial) : bkT(key, fb); }
 // data-bk-aria="anahtar" taşıyan öğelerin aria-label'ı dile göre (ilk Türkçe değer yedek)
@@ -3520,8 +3538,14 @@ function toggleSlot(key, cell) {
 // kullanılabilir hakkı olmayan öğrenciye kapalıdır (deneme dersi hariç: hak kavramı yok). Buradaki
 // kontroller sunucudaki kuralları gösterir. Saatler İstanbul saati (UTC+3) — yurt dışındaki öğrenci için de doğru.
 var SELF_RESCHED_MIN_MS = 5 * 60 * 60 * 1000;
-// Ertele (dersi 1 hafta ileri alma talebi) en geç dersten 2 saat önce; asistan da bu değeri okur
-var BK_RESCH_LEAD_MS = 2 * 60 * 60 * 1000;
+// Ertele (dersi 1 hafta ileri alma talebi) en geç dersten N saat önce. N öğrenciye göre:
+// reservations.resched_lead_h (admin öğrenci detayında 1–24 ayarlar), yoksa 2. Panel açılınca
+// bkSetReschLead öğrencinin değerini buraya yazar; asistan da BK_RESCH_LEAD_MS'i okur.
+var BK_RESCH_LEAD_DEF_H = 2;
+var BK_RESCH_LEAD_MS = BK_RESCH_LEAD_DEF_H * 3600e3;
+function bkReschLeadH(res) { const h = Math.round(Number(res && res.resched_lead_h)); return h >= 1 && h <= 24 ? h : BK_RESCH_LEAD_DEF_H; }
+function bkReschLeadMs(res) { return bkReschLeadH(res) * 3600e3; }
+function bkSetReschLead(res) { BK_RESCH_LEAD_MS = bkReschLeadMs(res); bkPaintReschLead(); }
 var SELF_RESCHED_OCCUPYING = ['scheduled', 'rescheduled', 'frozen', 'cancel_requested'];
 
 function bkTrStart(dateStr, timeStr) { return new Date(`${dateStr}T${timeStr}:00+03:00`); }
@@ -4753,7 +4777,7 @@ async function rescheduleLesson(lesson, idx, allLessons, res, pendingCount) {
       : bkT('bk_reschedule_no_credit', 'Erteleme hakkın kalmadı.'), 'warn');
     return;
   }
-  if (bkTrStart(lesson.date, lesson.time).getTime() - bkNow() < BK_RESCH_LEAD_MS) {
+  if (bkTrStart(lesson.date, lesson.time).getTime() - bkNow() < bkReschLeadMs(res)) {
     toast(bkT('bk_reschedule_2h', 'Erteleme en az 2 saat önceden talep edilmelidir.'), 'warn'); return;
   }
 
@@ -6175,6 +6199,7 @@ async function renderDashboard() {
   if (!snap || !snap.exists) { initRequestForm(); return; }
   await bkLoadBank();
   const res = snap.data();
+  bkSetReschLead(res);
 
   // Seviye belirleme sınavı: ödemesi tamamlanmamış (henüz başlamamış) öğrenciye
   // zorunlu olarak hatırlatılır; çözdüyse sonucu görür.
@@ -6805,7 +6830,7 @@ async function renderDashboard() {
           rBtn.type = 'button';
           rBtn.className = 'btn btn-sm btn-subtle bk-resched';
           rBtn.innerHTML = `<svg class="icon" aria-hidden="true"><use href="/assets/img/icons.svg#i-refresh"/></svg>${(window._i18n?.t('bk_reschedule')||'↺ Ertele').replace(/^↺\s*/, '')}`;
-          const tooSoon = bkTrStart(l.date, l.time).getTime() - bkNow() < BK_RESCH_LEAD_MS;
+          const tooSoon = bkTrStart(l.date, l.time).getTime() - bkNow() < bkReschLeadMs(res);
           let why = null, whyId = null;
           if (!isPaid) { whyId = 'bkReschHint'; why = bkT('bk_reschedule_disabled', 'Ödemen onaylanınca saat değiştirme ve erteleme açılır.'); }
           else if (tooSoon) why = bkT('bk_resch_why_2h', 'Derse 2 saatten az kaldı');
@@ -7242,7 +7267,7 @@ async function bkWithHoursAccess(user, proceed) {
   renderAccessView(user, 'gate');
 }
 // Yönetim bölümü ayrı dosyada; yalnız yönetici oturumunda yüklenir
-const BK_ADMIN_V = '202612041200';
+const BK_ADMIN_V = '202612051200';
 let _bkAdminLoad = null;
 function bkLoadAdmin() {
   if (_bkAdminLoad) return _bkAdminLoad;
@@ -7960,8 +7985,8 @@ auth.onAuthStateChanged(user => {
 </script>
 <!-- Site içi asistan: motor + bilgi tabanı + arayüz (window.beAssistant) -->
 <script src="assets/js/be-assistant.js?v=202611271200"></script>
-<script src="assets/js/be-assistant-kb.js?v=202611271200"></script>
-<script src="assets/js/be-assistant-ui.js?v=202611271200"></script>
+<script src="assets/js/be-assistant-kb.js?v=202612051200"></script>
+<script src="assets/js/be-assistant-ui.js?v=202612051200"></script>
 <script>(function(){
   // Dil değişince JS'in ürettiği metinler (paket tablosu, slot ipucu, tek ders notu) yeniden çizilir
   function init(){
@@ -7970,6 +7995,7 @@ auth.onAuthStateChanged(user => {
       window._i18n.setLang=function(l){
         _orig(l);
         if(typeof bkApplyAria==='function') bkApplyAria();
+        if(typeof bkPaintReschLead==='function') bkPaintReschLead();
         if(typeof bkSetSubmitLabel==='function') bkSetSubmitLabel(false);
         if(typeof renderPackageTable==='function') renderPackageTable();
         if(typeof renderAvailGrid==='function' && document.getElementById('availGrid')?.rows.length) renderAvailGrid();
