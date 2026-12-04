@@ -463,7 +463,11 @@
     bk_retry_btn:          { tr: '↺ Yeniden Dene',      en: '↺ Try Again' },
     bk_new_request_btn:    { tr: '+ Yeni Talep Oluştur', en: '+ Create New Request' },
     bk_lab_before:         { tr: 'Derse başlamadan önce Ableton Lab\'ı tamamla', en: 'Complete Ableton Lab before your lessons' },
-    bk_reschedule_no_credit: { tr: `Erteleme hakkın kalmadı.`, en: `You have no reschedule credits left.` },
+    bk_reschedule_no_credit: { tr: `Erteleme hakkın bitti. Ertelemek için erteleme hakkı satın almalısın.`, en: `You're out of reschedule credits. To reschedule, you need to buy a reschedule credit.` },
+    bks_cr_out_h: { tr: `Erteleme hakkın bitti`, en: `You're out of reschedule credits` },
+    bks_cr_out_p_html: { tr: `Bundan sonra dersini <strong>ertelemek</strong> ya da <strong>saatini değiştirmek</strong> için <strong>erteleme hakkı satın almalısın</strong>. Her hak <strong>500 TL</strong>; ödemeni bildirince hak hesabına tanımlanır.`, en: `From now on, to <strong>reschedule</strong> a lesson or <strong>change its time</strong> you <strong>need to buy a reschedule credit</strong>. Each credit is <strong>500 TL</strong>; it's added to your account once you report the payment.` },
+    bks_cr_out_n: { tr: `{n}/{n} hak kullanıldı · 0 kaldı`, en: `{n}/{n} credits used · 0 left` },
+    bks_cr_out_btn: { tr: `+ Erteleme hakkı satın al`, en: `+ Buy a reschedule credit` },
     bk_resched_req_note: { tr: `Talebin Berkay Er’e iletilir — onaylayınca takvimin güncellenir ve sana bildirim gelir.`, en: `Your request goes to Berkay Er — once approved, your schedule updates and you get notified.` },
     bk_resched_req_btn: { tr: `Erteleme talebi gönder`, en: `Send reschedule request` },
     bk_resched_req_sent: { tr: `✓ Erteleme talebin gönderildi — Berkay Er onaylayınca takvimin güncellenir.`, en: `✓ Reschedule request sent — your schedule updates once Berkay Er approves.` },
@@ -506,7 +510,7 @@
     bk_reschedule_disabled: { tr: `Ödemen onaylanınca saat değiştirme ve erteleme açılır.`, en: `Changing and rescheduling lessons opens once your payment is confirmed.` },
 
     // ── Ders saati değişikliği talebi (Berkay Er onaylar, 1 erteleme hakkı düşer; "_trial" = deneme dersi, hak yok) ──
-    bk_sc_nocredit: { tr: `Erteleme hakkın kalmadı — saat değişikliği 1 hak kullanır.`, en: `No reschedule credits left — a time change uses 1 credit.` },
+    bk_sc_nocredit: { tr: `Erteleme hakkın bitti — saat değiştirmek için hak satın almalısın.`, en: `Out of reschedule credits — buy one to change the time.` },
     bk_sc_foot_trial: { tr: `Talebin Berkay Er'e WhatsApp + e-posta ile gider; onaylayınca ders yeni saate taşınır. Dersine 5 saatten az kaldıysa saat değişikliği kapanır.`, en: `Your request goes to Berkay Er by WhatsApp + email; once he approves, the lesson moves to the new time. Within 5 hours of the lesson time changes close.` },
     bk_wk_lead_html_trial: { tr: `Yeni saati seç, talebin Berkay Er'e gitsin; onaylanınca dersin taşınır. Şart: dersine <strong>en az 5 saat</strong> olmalı ve yeni saat de en az 5 saat sonra olmalı.`, en: `Pick a new time and your request goes to Berkay Er; once approved the lesson moves. Condition: your lesson must be <strong>at least 5 hours</strong> away, and the new time must also be at least 5 hours away.` },
     bk_wk_lead_m_html_trial: { tr: `Talep gönder — onaylanınca taşınır. Dersine <strong>en az 5 saat</strong> olmalı.`, en: `Send a request — moves once approved. Your lesson must be <strong>at least 5 hours</strong> away.` },
@@ -1678,9 +1682,9 @@
     bk_sc_err_net: { tr: `Bağlantı sorunu — saat değiştirilemedi. Seçimin duruyor, tekrar dene.`, en: `Connection problem — the time wasn’t changed. Your pick is kept; try again.` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_why_2h: { tr: `Derse 2 saatten az kaldı`, en: `Less than 2 hours to go` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_why_pending: { tr: `Hakkın bekleyen talepte`, en: `Your credit is in a pending request` },   // booking-ogrenci (başlangıç dostu)
-    bk_resch_why_none: { tr: `Erteleme hakkın kalmadı`, en: `No reschedule credits left` },   // booking-ogrenci (başlangıç dostu)
+    bk_resch_why_none: { tr: `Erteleme hakkın bitti — hak satın almalısın`, en: `Out of credits — buy a reschedule credit` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_hint_pending: { tr: `Erteleme hakkın bekleyen talepte — Berkay Er yanıtlayınca yeniden erteleyebilirsin.`, en: `Your reschedule credit is in a pending request — you can reschedule again after Berkay Er replies.` },   // booking-ogrenci (başlangıç dostu)
-    bk_resch_hint_none: { tr: `Erteleme hakkın kalmadı. Erteleme ve saat değişikliği için ek hak alabilirsin.`, en: `You have no reschedule credits left. Get an extra credit to reschedule or change the time.` },   // booking-ogrenci (başlangıç dostu)
+    bk_resch_hint_none: { tr: `Erteleme hakkın bitti. Dersini ertelemek ya da saatini değiştirmek için erteleme hakkı satın almalısın.`, en: `You're out of reschedule credits. To reschedule or change a lesson time, you need to buy a reschedule credit.` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_uses: { tr: `Bu talep onaylanınca <strong>1 erteleme hakkı</strong> kullanılır (kalan: {a} → {b}).`, en: `Once approved, this uses <strong>1 reschedule credit</strong> (left: {a} → {b}).` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_cascade: { tr: `Yeni tarihte zaten bir dersin var; bu yüzden {n} dersin daha birer hafta ileri kayar.`, en: `You already have a lesson on the new date, so {n} more of your lessons move one week later too.` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_end: { tr: `Paketinin son dersi {old} yerine <strong>{new}</strong> olur.`, en: `Your package’s last lesson becomes <strong>{new}</strong> instead of {old}.` },   // booking-ogrenci (başlangıç dostu)

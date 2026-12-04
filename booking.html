@@ -1857,6 +1857,19 @@
     .bk-resch-hint { margin:10px 0 0; }
     .bk-resch-hint--credit { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; padding:12px 16px; border-radius:var(--r-12); background:var(--surface-hi); border:1px solid var(--line); font-size:var(--fs-small); line-height:1.6; color:var(--fg-muted); }
     .bk-credit-s strong.text-warn { color:var(--warn); }
+    /* Hak bitti çubuğu: kartın altında her zaman açık (akordeona gömülmez) */
+    .bk-cr-out { margin-top:10px; padding:16px 18px; border-radius:var(--r-16); background:var(--err-wash); border:1px solid var(--err-wash-line); display:flex; flex-direction:column; gap:12px; }
+    .bk-cr-out-top { display:flex; gap:12px; align-items:flex-start; }
+    .bk-cr-out-ico { flex-shrink:0; width:32px; height:32px; border-radius:50%; background:var(--err-soft); color:var(--err); display:flex; align-items:center; justify-content:center; }
+    .bk-cr-out-ico .icon { width:16px; height:16px; }
+    .bk-cr-out-h { margin:0 0 2px; font-size:var(--fs-ui); font-weight:700; color:var(--fg); }
+    .bk-cr-out-p { margin:0; font-size:var(--fs-small); line-height:1.6; color:var(--fg-2); }
+    .bk-cr-out-p strong { color:var(--fg); }
+    .bk-cr-out-meter { display:flex; gap:4px; }
+    .bk-cr-out-meter i { flex:1; height:6px; border-radius:var(--r-2); background:var(--err); opacity:.75; }
+    .bk-cr-out-foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 14px; }
+    .bk-cr-out-n { font-family:var(--ff-mono); font-size:var(--fs-label); letter-spacing:.04em; color:var(--err); }
+    @media (max-width:600px) { .bk-cr-out-foot .btn { width:100%; } }
     .bk-credit-hist ul { margin:4px 0 0; padding-left:18px; font-size:var(--fs-small); line-height:1.6; color:var(--fg-muted); }
     .resch-facts { margin:14px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:var(--fs-small); line-height:1.6; color:var(--fg-muted); }
     .resch-facts strong { color:var(--fg); }
@@ -1879,7 +1892,7 @@
       .bk-todo-n { width:28px; height:28px; }
     }
   </style>
-<script src="assets/js/i18n.js?v=202612051200"></script>
+<script src="assets/js/i18n.js?v=202612051800"></script>
 <script src="assets/js/trial-nav.js?v=202611102000"></script>
 </head>
 <body data-be-intro-first>
@@ -3030,6 +3043,26 @@ function bkPayTrustHtml() {
     </div>`;
 }
 
+// Erteleme hakkı bittiğinde kartın altındaki çubuk: ne olduğunu ve ne yapması gerektiğini
+// (hak satın almalı) açıkça söyler; öğrenci sormak zorunda kalmaz.
+function bkCreditOutBar(total) {
+  const segs = Array.from({ length: Math.min(total, 12) }, () => '<i></i>').join('');
+  return `<div class="bk-cr-out" role="status">
+      <div class="bk-cr-out-top">
+        <span class="bk-cr-out-ico" aria-hidden="true"><svg class="icon"><use href="/assets/img/icons.svg#i-info"/></svg></span>
+        <div>
+          <p class="bk-cr-out-h">${bkT('bks_cr_out_h', 'Erteleme hakkın bitti')}</p>
+          <p class="bk-cr-out-p">${bkT('bks_cr_out_p_html', 'Bundan sonra dersini <strong>ertelemek</strong> ya da <strong>saatini değiştirmek</strong> için <strong>erteleme hakkı satın almalısın</strong>. Her hak <strong>500 TL</strong>; ödemeni bildirince hak hesabına tanımlanır.')}</p>
+        </div>
+      </div>
+      <div class="bk-cr-out-meter" aria-hidden="true">${segs}</div>
+      <div class="bk-cr-out-foot">
+        <span class="bk-cr-out-n">${escHtml(bkT('bks_cr_out_n', '{n}/{n} hak kullanıldı · 0 kaldı').replace(/\{n\}/g, total))}</span>
+        <button type="button" class="btn btn-sm btn-primary" onclick="window._openExtraCreditModal()">${bkT('bks_cr_out_btn', '+ Erteleme hakkı satın al')}</button>
+      </div>
+    </div>`;
+}
+
 // Modal: buy extra reschedule credits. Quantity selector + payment info card.
 function showExtraCreditModal(studentName, monthKey) {
   const PRICE_PER = 500;
@@ -3595,7 +3628,7 @@ function bkSelfReschedControl(l, res, { isPaid, isTrial, pendingResch, pendingTc
   if (noCredit && !isTrial) {
     // Saat değişikliği 1 erteleme hakkı kullanır: hak yoksa / bekleyen talepteyse kapalı
     btn.disabled = true;
-    btn.title = creditHeld ? bkT('bk_resch_why_pending', 'Hakkın bekleyen talepte') : bkT('bk_sc_nocredit', 'Erteleme hakkın kalmadı — saat değişikliği 1 hak kullanır.');
+    btn.title = creditHeld ? bkT('bk_resch_why_pending', 'Hakkın bekleyen talepte') : bkT('bk_sc_nocredit', 'Erteleme hakkın bitti — saat değiştirmek için hak satın almalısın.');
     btn.setAttribute('aria-describedby', 'bkReschNoCredit');
     return btn;
   }
@@ -4101,7 +4134,7 @@ function bkWkBtnSpec(l, s, open, compact) {
       return { cls: 'btn-subtle', dis: true, html: bkT('bk_sc_btn', `Saati değiştir`), reason: true };
     case 'nocredit':
       return { cls: 'btn-subtle', dis: true, html: bkT('bk_sc_btn', `Saati değiştir`), reason: true,
-        title: (_bkWkCtx && _bkWkCtx.creditHeld) ? bkT('bk_resch_why_pending', 'Hakkın bekleyen talepte') : bkT('bk_resch_why_none', 'Erteleme hakkın kalmadı') };
+        title: (_bkWkCtx && _bkWkCtx.creditHeld) ? bkT('bk_resch_why_pending', 'Hakkın bekleyen talepte') : bkT('bk_resch_why_none', 'Erteleme hakkın bitti — hak satın almalısın') };
     case 'done':
       return { cls: 'btn-subtle', dis: true, html: bkT('bk_wk_badge_done', `Tamamlandı`) };
     default: return null;
@@ -4311,7 +4344,7 @@ function bkWkTick() {
     reason.hidden = !(unpaid || nocr);
     bkSetText(reason, unpaid ? bkT('bk_sc_pay', `Ödeme onaylanmadan ders saati değiştirilemez.`)
       : _bkWkCtx.creditHeld ? bkT('bk_resch_hint_pending', 'Erteleme hakkın bekleyen talepte — Berkay Er yanıtlayınca yeniden erteleyebilirsin.')
-      : bkT('bk_sc_nocredit', 'Erteleme hakkın kalmadı — saat değişikliği 1 hak kullanır.'));
+      : bkT('bk_sc_nocredit', 'Erteleme hakkın bitti — saat değiştirmek için hak satın almalısın.'));
   }
   if (_bkWkUI) {
     // kilitte açık kalır (1. kontrol düşer); ders başladıysa seçici kapanır
@@ -4774,7 +4807,7 @@ async function rescheduleLesson(lesson, idx, allLessons, res, pendingCount) {
   const available = total - (pendingCount || 0);
   if (available <= 0) {
     toast(total > 0 ? bkT('bk_resch_hint_pending', 'Erteleme hakkın bekleyen talepte — Berkay Er yanıtlayınca yeniden erteleyebilirsin.')
-      : bkT('bk_reschedule_no_credit', 'Erteleme hakkın kalmadı.'), 'warn');
+      : bkT('bk_reschedule_no_credit', 'Erteleme hakkın bitti. Ertelemek için erteleme hakkı satın almalısın.'), 'warn');
     return;
   }
   if (bkTrStart(lesson.date, lesson.time).getTime() - bkNow() < bkReschLeadMs(res)) {
@@ -6559,7 +6592,7 @@ async function renderDashboard() {
         ${_hist.length ? `<div class="bk-credit-hist"><span class="bk-credit-note">${bkT('bks_credit_hist', 'Geçmiş')}</span><ul>${_hist.map(h => `<li>${escHtml(h)}</li>`).join('')}</ul></div>` : ''}
         <button type="button" class="btn btn-sm btn-dashed" onclick="window._openExtraCreditModal()">${bkT('bks_credit_buy', '+ Ek Hak Al (500 TL)')}</button>
       </div>
-    </details>`;
+    </details>${_remaining <= 0 ? bkCreditOutBar(Math.max(1, _pkgMonths + _extraAdded)) : ''}`;
 
   // Extra lesson purchase button (not for trial)
   const hasFrozenLessons = lessons.some(l => l.status === 'frozen' && l.date >= today);
@@ -6834,7 +6867,7 @@ async function renderDashboard() {
           let why = null, whyId = null;
           if (!isPaid) { whyId = 'bkReschHint'; why = bkT('bk_reschedule_disabled', 'Ödemen onaylanınca saat değiştirme ve erteleme açılır.'); }
           else if (tooSoon) why = bkT('bk_resch_why_2h', 'Derse 2 saatten az kaldı');
-          else if (_available <= 0) { whyId = 'bkReschNoCredit'; why = _remaining > 0 ? bkT('bk_resch_why_pending', 'Hakkın bekleyen talepte') : bkT('bk_resch_why_none', 'Erteleme hakkın kalmadı'); }
+          else if (_available <= 0) { whyId = 'bkReschNoCredit'; why = _remaining > 0 ? bkT('bk_resch_why_pending', 'Hakkın bekleyen talepte') : bkT('bk_resch_why_none', 'Erteleme hakkın bitti — hak satın almalısın'); }
           if (why) {
             rBtn.disabled = true; rBtn.title = why;
             if (whyId) rBtn.setAttribute('aria-describedby', whyId);
@@ -6889,7 +6922,7 @@ async function renderDashboard() {
       hint.id = 'bkReschNoCredit'; hint.className = 'bk-resch-hint bk-resch-hint--credit';
       hint.innerHTML = `<span>${escHtml(_remaining > 0
           ? bkT('bk_resch_hint_pending', 'Erteleme hakkın bekleyen talepte — Berkay Er yanıtlayınca yeniden erteleyebilirsin.')
-          : bkT('bk_resch_hint_none', 'Erteleme hakkın kalmadı. Erteleme ve saat değişikliği için ek hak alabilirsin.'))}</span>
+          : bkT('bk_resch_hint_none', 'Erteleme hakkın bitti. Dersini ertelemek ya da saatini değiştirmek için erteleme hakkı satın almalısın.'))}</span>
         <button type="button" class="btn btn-sm btn-dashed">${bkT('bks_credit_buy', '+ Ek Hak Al (500 TL)')}</button>`;
       hint.querySelector('button').onclick = () => window._openExtraCreditModal();
       list.append(hint);
