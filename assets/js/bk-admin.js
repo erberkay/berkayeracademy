@@ -5152,53 +5152,9 @@ function admChgEntries(moves, selN, consumeN, creditBefore, src, base) {
       credit: used, left: Math.max(0, creditBefore - Math.min(i + 1, consumeN)), src: i < selN ? src : 'cascade' };
   });
 }
-// reschedule_log'u sondan başa oynatır: her kaydın ardından kalan hak (güncel toplamdan geriye)
-function admCreditTimeline(res) {
-  const log = admCreditLog(res);
-  let cur = totalRescheduleCredits(res);
-  const out = new Array(log.length);
-  for (let i = log.length - 1; i >= 0; i--) {
-    const x = log[i], n = Math.max(1, x.n || 1);
-    const d = (x.kind === 'added' || (x.kind === 'undo' && x.up)) ? n : -n;
-    out[i] = { x, d, left: Math.max(0, cur) };
-    cur -= d;
-  }
-  return out;
-}
-// Tek liste: taşımalar + hak olayları (verildi / sonlandırıldı / elle düşüldü / geri alındı), yeniden eskiye
-function admChangeHistory(res) {
-  const tl = admCreditTimeline(res);
-  const cl = Array.isArray(res.change_log) ? res.change_log.filter(x => x && x.from && x.to && x.from.date && x.to.date) : [];
-  const ev = cl.map(x => ({ at: x.at, type: x.type === 'time' ? 'time' : 'week', from: x.from, to: x.to, credit: !!x.credit, left: typeof x.left === 'number' ? x.left : null, src: x.src || '' }));
-  const byAt = new Set(cl.map(x => x.at));
-  tl.forEach(t => { if (byAt.has(t.x.at)) t.taken = true; });
-  // Eski taşımalar: change_log'da hedefi olmayan dersler
-  const logged = new Set(cl.map(x => x.to.date + '_' + x.to.time));
-  const grab = (date, tc) => tl.find(t => !t.taken && t.x.kind === 'used' && t.x.lesson_date === date && (tc ? t.x.via === 'time_change' : t.x.via !== 'time_change'));
-  (res.lessons || []).forEach(l => {
-    if (!l || !l.date || logged.has(l.date + '_' + l.time)) return;
-    const f = l.self_changed_from;
-    let e = null;
-    if (f && f.date) {
-      const u = grab(f.date, true); if (u) u.taken = true;
-      e = { at: l.self_changed_at || (u && u.x.at) || null, type: 'time', from: f, to: { date: l.date, time: l.time }, credit: u ? true : (tl.length ? false : null), left: u ? u.left : null, src: 'request' };
-    } else if (l.from_date && l.from_date !== l.date) {
-      const u = grab(l.from_date, false); if (u) u.taken = true;
-      e = { at: u ? u.x.at : null, type: 'week', from: { date: l.from_date, time: l.time }, to: { date: l.date, time: l.time }, credit: u ? true : (tl.length ? false : null), left: u ? u.left : null, src: '' };
-    }
-    if (e) ev.push(e);
-  });
-  // Taşımaya bağlanmayan hak olayları da (ör. eski "used" kaydı, +1 hak, bitir) aynı listede
-  tl.forEach(t => { if (!t.taken) ev.push({ at: t.x.at, type: 'credit', x: t.x, d: t.d, left: t.left }); });
-  const key = e => e.at ? new Date(e.at).getTime() || 0 : dateStrToObj(e.to ? e.to.date : '1970-01-01').getTime() / 1e3;
-  ev.sort((a, b) => key(b) - key(a));
-  // Hakkın bittiği an: güncel toplam 0 ise, kalanı 0'a indiren son olay
-  let outAt = null;
-  if (totalRescheduleCredits(res) <= 0) {
-    for (let i = tl.length - 1; i >= 0; i--) { if (tl[i].left === 0 && tl[i].d < 0) { outAt = tl[i].x.at; } if (tl[i].left > 0) break; }
-  }
-  return { ev, outAt };
-}
+// Hesap booking.html'de (öğrenci paneli de aynı geçmişi gösterir)
+function admCreditTimeline(res) { return bkCreditTimeline(res); }
+function admChangeHistory(res) { return bkChangeHistory(res); }
 function admChgSlot(p) {
   try { return bkSlotLabel(p.date, p.time || ''); } catch (_) { return `${p.date} ${p.time || ''}`; }
 }

@@ -1876,6 +1876,21 @@
     .bk-resch-hint--credit { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; padding:12px 16px; border-radius:var(--r-12); background:var(--surface-hi); border:1px solid var(--line); font-size:var(--fs-small); line-height:1.6; color:var(--fg-muted); }
     .bk-credit-s strong.text-warn { color:var(--warn); }
     /* Hak bitti çubuğu: kartın altında her zaman açık (akordeona gömülmez) */
+    .bk-chg { margin-top:10px; padding:14px 18px; border-radius:var(--r-16); background:var(--bg); border:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+    .bk-chg-head { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 14px; }
+    .bk-chg-t { margin:0; font-size:var(--fs-ui); font-weight:700; color:var(--fg); }
+    .bk-chg-sum { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; font-size:var(--fs-small); color:var(--fg-2); }
+    .bk-chg-sum strong { color:var(--fg); } .bk-chg-sum .is-ok { color:var(--ok); } .bk-chg-sum .is-err { color:var(--err); }
+    .bk-chg-dot { color:var(--fg-3); }
+    .bk-chg-out { color:var(--err); font-weight:600; }
+    .bk-chg-ul { margin:0; padding:0; list-style:none; display:flex; flex-direction:column; }
+    .bk-chg-li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; padding:10px 0; border-top:1px solid var(--line-2); font-size:var(--fs-small); color:var(--fg-2); }
+    .bk-chg-meta { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; font-family:var(--ff-mono); font-size:var(--fs-micro); color:var(--fg-3); }
+    .bk-chg-kind { text-transform:uppercase; letter-spacing:.04em; color:var(--accent); } .bk-chg-kind.is-time { color:var(--violet); } .bk-chg-kind.is-credit { color:var(--fg-3); }
+    .bk-chg-move { grid-column:1; overflow-wrap:anywhere; line-height:1.5; } .bk-chg-move strong { color:var(--fg); }
+    .bk-chg-cr { grid-column:2; grid-row:1 / span 2; align-self:center; font-family:var(--ff-mono); font-size:var(--fs-micro); color:var(--fg-3); white-space:nowrap; text-align:right; }
+    .bk-chg-cr.is-minus { color:var(--err); } .bk-chg-cr.is-plus { color:var(--ok); }
+    .bk-chg-more summary { cursor:pointer; padding:8px 0 2px; font-size:var(--fs-small); color:var(--accent); }
     .bk-cr-out { margin-top:10px; padding:16px 18px; border-radius:var(--r-16); background:var(--err-wash); border:1px solid var(--err-wash-line); display:flex; flex-direction:column; gap:12px; }
     .bk-cr-out-top { display:flex; gap:12px; align-items:flex-start; }
     .bk-cr-out-ico { flex-shrink:0; width:32px; height:32px; border-radius:50%; background:var(--err-soft); color:var(--err); display:flex; align-items:center; justify-content:center; }
@@ -1910,7 +1925,7 @@
       .bk-todo-n { width:28px; height:28px; }
     }
   </style>
-<script src="assets/js/i18n.js?v=202612051800"></script>
+<script src="assets/js/i18n.js?v=202612052100"></script>
 <script src="assets/js/trial-nav.js?v=202611102000"></script>
 </head>
 <body data-be-intro-first>
@@ -3063,6 +3078,52 @@ function bkPayTrustHtml() {
 
 // Erteleme hakkı bittiğinde kartın altındaki çubuk: ne olduğunu ve ne yapması gerektiğini
 // (hak satın almalı) açıkça söyler; öğrenci sormak zorunda kalmaz.
+// Öğrencinin kendi geçmişi: hangi ders hangi gün/saatten hangisine taşındı, hak düştü mü, kaç kaldı, hak ne zaman bitti
+function bkChgWhen(iso) {
+  const t = new Date(iso || 0);
+  if (!(t.getTime() > 0)) return bkT('bks_chg_old', 'eski kayıt');
+  return t.toLocaleString(window._i18n?.getLang() === 'en' ? 'en-GB' : 'tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' });
+}
+function bkChangeBoxHtml(res) {
+  const { ev, outAt } = bkChangeHistory(res);
+  if (!ev.length) return '';
+  const total = totalRescheduleCredits(res);
+  const log = bkCreditLog(res);
+  const sum = k => Math.max(0, log.filter(x => x.kind === k).reduce((a, x) => a + Math.max(1, x.n || 1), 0)
+    - log.filter(x => x.kind === 'undo' && x.of === k).reduce((a, x) => a + Math.max(1, x.n || 1), 0));
+  const used = log.length ? sum('used') : ev.filter(e => e.credit === true).length;
+  const slot = p => { try { return bkSlotLabel(p.date, p.time || ''); } catch (_) { return `${p.date} ${p.time || ''}`; } };
+  const left = n => bkT('bks_chg_left', 'kalan {n}').replace('{n}', n);
+  const row = e => {
+    const when = bkChgWhen(e.at);
+    if (e.type === 'credit') {
+      const x = e.x, n = Math.abs(e.d), plus = e.d > 0;
+      const txt = (x.kind === 'added' ? bkT('bks_chg_c_added', 'Berkay Er {n} hak ekledi')
+        : x.kind === 'revoked' ? bkT('bks_chg_c_revoked', 'Berkay Er {n} hakkı sonlandırdı')
+        : x.kind === 'used' ? (x.lesson_date ? bkT('bks_chg_c_used_l', '{date} dersi için {n} hak düştü').replace('{date}', formatDateStr(x.lesson_date)) : bkT('bks_chg_c_used', 'Berkay Er {n} hak düştü'))
+        : plus ? bkT('bks_chg_c_undo_up', 'Düzeltme: {n} hak geri verildi') : bkT('bks_chg_c_undo_dn', 'Düzeltme: {n} hak geri alındı')).replace('{n}', n);
+      return `<li class="bk-chg-li"><span class="bk-chg-meta"><span>${escHtml(when)}</span><span class="bk-chg-kind is-credit">${escHtml(bkT('bks_chg_k_credit', 'Erteleme hakkı'))}</span></span>
+        <span class="bk-chg-move">${escHtml(txt)}${x.reason ? ` — “${escHtml(x.reason)}”` : ''}</span>
+        <span class="bk-chg-cr ${plus ? 'is-plus' : 'is-minus'}">${plus ? '+' : '−'}${n} · ${escHtml(left(e.left))}</span></li>`;
+    }
+    const kind = e.type === 'time' ? bkT('bks_chg_k_time', 'Saat değişikliği') : e.src === 'cascade' ? bkT('bks_chg_k_cascade', 'Otomatik kayma') : bkT('bks_chg_k_week', '1 hafta erteleme');
+    const cr = e.credit === true ? `<span class="bk-chg-cr is-minus">−1 · ${escHtml(e.left == null ? bkT('bks_chg_used', 'hak düştü') : left(e.left))}</span>`
+      : e.credit === false ? `<span class="bk-chg-cr">${escHtml(bkT('bks_chg_free', 'hak düşmedi'))}</span>` : '<span class="bk-chg-cr"></span>';
+    return `<li class="bk-chg-li"><span class="bk-chg-meta"><span>${escHtml(when)}</span><span class="bk-chg-kind${e.type === 'time' ? ' is-time' : ''}">${escHtml(kind)}</span></span>
+      <span class="bk-chg-move">${escHtml(slot(e.from))} <span aria-hidden="true">→</span><span class="sr-only">→</span> <strong>${escHtml(slot(e.to))}</strong></span>${cr}</li>`;
+  };
+  const rows = ev.map(row), SHOW = 4;
+  const facts = [
+    `${escHtml(bkT('bks_chg_s_left', 'Kalan hak'))} <strong class="${total > 0 ? 'is-ok' : 'is-err'}">${total}</strong>`,
+    `${escHtml(bkT('bks_chg_s_used', 'Kullandığın'))} <strong>${used}</strong>`,
+    total <= 0 ? `<span class="bk-chg-out">${escHtml(outAt ? bkT('bks_chg_s_out', 'Hakkın bitti: {at}').replace('{at}', bkChgWhen(outAt)) : bkT('bks_chg_s_out_nd', 'Hakkın bitti'))}</span>` : '',
+  ].filter(Boolean).join('<span class="bk-chg-dot" aria-hidden="true">·</span>');
+  return `<section class="bk-chg" aria-label="${escHtml(bkT('bks_chg_t', 'Erteleme ve saat değişikliklerin'))}">
+    <div class="bk-chg-head"><p class="bk-chg-t">${escHtml(bkT('bks_chg_t', 'Erteleme ve saat değişikliklerin'))}</p><span class="bk-chg-sum">${facts}</span></div>
+    <ul class="bk-chg-ul">${rows.slice(0, SHOW).join('')}</ul>
+    ${rows.length > SHOW ? `<details class="bk-chg-more"><summary>${escHtml(bkT('bks_chg_more', 'Tümünü göster ({n})').replace('{n}', rows.length))}</summary><ul class="bk-chg-ul">${rows.slice(SHOW).join('')}</ul></details>` : ''}
+  </section>`;
+}
 function bkCreditOutBar(total) {
   const segs = Array.from({ length: Math.min(total, 12) }, () => '<i></i>').join('');
   return `<div class="bk-cr-out" role="status">
@@ -3228,6 +3289,56 @@ function consumeRescheduleCredit(res, lessonDate) {
   return credits;
 }
 
+// ─── Erteleme / saat değişikliği geçmişi (öğrenci paneli + admin) ───
+// reservations.change_log (admin onayında yazılır) + reschedule_log (hak olayları); eski taşımalar derslerden türetilir.
+function bkCreditLog(res) { return Array.isArray(res && res.reschedule_log) ? res.reschedule_log.filter(x => x && x.kind) : []; }
+// reschedule_log'u sondan başa oynatır: her kaydın ardından kalan hak (güncel toplamdan geriye)
+function bkCreditTimeline(res) {
+  const log = bkCreditLog(res);
+  let cur = totalRescheduleCredits(res);
+  const out = new Array(log.length);
+  for (let i = log.length - 1; i >= 0; i--) {
+    const x = log[i], n = Math.max(1, x.n || 1);
+    const d = (x.kind === 'added' || (x.kind === 'undo' && x.up)) ? n : -n;
+    out[i] = { x, d, left: Math.max(0, cur) };
+    cur -= d;
+  }
+  return out;
+}
+// Tek liste: taşımalar + hak olayları (verildi / sonlandırıldı / elle düşüldü / geri alındı), yeniden eskiye
+function bkChangeHistory(res) {
+  const tl = bkCreditTimeline(res);
+  const cl = Array.isArray(res.change_log) ? res.change_log.filter(x => x && x.from && x.to && x.from.date && x.to.date) : [];
+  const ev = cl.map(x => ({ at: x.at, type: x.type === 'time' ? 'time' : 'week', from: x.from, to: x.to, credit: !!x.credit, left: typeof x.left === 'number' ? x.left : null, src: x.src || '' }));
+  const byAt = new Set(cl.map(x => x.at));
+  tl.forEach(t => { if (byAt.has(t.x.at)) t.taken = true; });
+  // Eski taşımalar: change_log'da hedefi olmayan dersler
+  const logged = new Set(cl.map(x => x.to.date + '_' + x.to.time));
+  const grab = (date, tc) => tl.find(t => !t.taken && t.x.kind === 'used' && t.x.lesson_date === date && (tc ? t.x.via === 'time_change' : t.x.via !== 'time_change'));
+  (res.lessons || []).forEach(l => {
+    if (!l || !l.date || logged.has(l.date + '_' + l.time)) return;
+    const f = l.self_changed_from;
+    let e = null;
+    if (f && f.date) {
+      const u = grab(f.date, true); if (u) u.taken = true;
+      e = { at: l.self_changed_at || (u && u.x.at) || null, type: 'time', from: f, to: { date: l.date, time: l.time }, credit: u ? true : (tl.length ? false : null), left: u ? u.left : null, src: 'request' };
+    } else if (l.from_date && l.from_date !== l.date) {
+      const u = grab(l.from_date, false); if (u) u.taken = true;
+      e = { at: u ? u.x.at : null, type: 'week', from: { date: l.from_date, time: l.time }, to: { date: l.date, time: l.time }, credit: u ? true : (tl.length ? false : null), left: u ? u.left : null, src: '' };
+    }
+    if (e) ev.push(e);
+  });
+  // Taşımaya bağlanmayan hak olayları da (ör. eski "used" kaydı, +1 hak, bitir) aynı listede
+  tl.forEach(t => { if (!t.taken) ev.push({ at: t.x.at, type: 'credit', x: t.x, d: t.d, left: t.left }); });
+  const key = e => e.at ? new Date(e.at).getTime() || 0 : dateStrToObj(e.to ? e.to.date : '1970-01-01').getTime() / 1e3;
+  ev.sort((a, b) => key(b) - key(a));
+  // Hakkın bittiği an: güncel toplam 0 ise, kalanı 0'a indiren son olay
+  let outAt = null;
+  if (totalRescheduleCredits(res) <= 0) {
+    for (let i = tl.length - 1; i >= 0; i--) { if (tl[i].left === 0 && tl[i].d < 0) { outAt = tl[i].x.at; } if (tl[i].left > 0) break; }
+  }
+  return { ev, outAt };
+}
 function getEndTime(time) {
   const [h, m] = time.split(':').map(Number);
   const total = h * 60 + m + 60;
@@ -6559,31 +6670,8 @@ async function renderDashboard() {
     : _pendCount > 0
       ? bkT('bks_credit_pend_html', '<strong class="{cls}">{n} hak</strong> · {p} tanesi bekleyen talepte').replace('{n}', _remaining).replace('{p}', Math.min(_pendCount, _remaining)).replace('{cls}', _available > 0 ? 'text-ok' : 'text-warn')
       : bkT('bks_credit_left_html', '<strong class="text-ok">{n} hak</strong> kaldı').replace('{n}', _remaining);
-  // Geçmiş: reservations.reschedule_log [{ at, kind: 'used'|'revoked'|'added', lesson_date?, n? }]
-  // (admin onayı / hak düzenleme yazar). Kayıt yoksa ertelenmiş derslerden türetilir.
-  const _fmtAt = v => { try { const d = v && v.toDate ? v.toDate() : new Date(v); return isNaN(d) ? '' : `${d.getDate()} ${getMonths()[d.getMonth()]}`; } catch (_) { return ''; } };
+  // Geçmiş artık kartın altındaki görünür kutuda (bkChangeBoxHtml); _log yalnız ek hak toplamı için.
   const _log = Array.isArray(res.reschedule_log) ? res.reschedule_log.filter(x => x && x.kind) : [];
-  let _hist = _log.slice(-6).reverse().map(x => {
-    const n = Math.max(1, x.n || 1);
-    // Berkay Er'in yazdığı not (admin "Not" alanı) satırın sonuna eklenir
-    const why = x.reason ? ` — “${x.reason}”` : '';
-    if (x.kind === 'used' && !x.lesson_date) return bkT('bks_credit_h_used_admin', 'Kullanıldı: Berkay Er 1 hak düştü ({at})').replace('{at}', _fmtAt(x.at)) + why;
-    if (x.kind === 'used' && x.via === 'time_change') return bkT('bks_credit_h_used_tc', 'Kullanıldı: {date} dersinin saati değişti').replace('{date}', formatDateStr(x.lesson_date)) + why;
-    if (x.kind === 'used') return bkT('bks_credit_h_used', 'Kullanıldı: {date} dersi ertelendi').replace('{date}', formatDateStr(x.lesson_date)) + why;
-    if (x.kind === 'revoked') return (n === 1 ? bkT('bks_credit_h_revoked_one', 'Berkay Er tarafından {n} hak sonlandırıldı ({at})') : bkT('bks_credit_h_revoked', 'Berkay Er tarafından {n} hak sonlandırıldı ({at})')).replace('{n}', n).replace('{at}', _fmtAt(x.at)) + why;
-    if (x.kind === 'added') return (n === 1 ? bkT('bks_credit_h_added_one', 'Berkay Er {n} hak ekledi ({at})') : bkT('bks_credit_h_added', 'Berkay Er {n} hak ekledi ({at})')).replace('{n}', n).replace('{at}', _fmtAt(x.at)) + why;
-    // "Geri al" kaydı: Berkay Er'in kendi düzeltmesi — yön (up) yeterli, not yazılmaz
-    if (x.kind === 'undo') return (x.up
-      ? (n === 1 ? bkT('bks_credit_h_undo_up_one', 'Düzeltme: {n} hak geri verildi ({at})') : bkT('bks_credit_h_undo_up', 'Düzeltme: {n} hak geri verildi ({at})'))
-      : (n === 1 ? bkT('bks_credit_h_undo_down_one', 'Düzeltme: {n} hak geri alındı ({at})') : bkT('bks_credit_h_undo_down', 'Düzeltme: {n} hak geri alındı ({at})'))).replace('{n}', n).replace('{at}', _fmtAt(x.at));
-    return '';
-  }).filter(Boolean);
-  if (!_log.length) {
-    const _moved = dedupLessons(lessons).filter(l => l.status === 'rescheduled');
-    _hist = _moved.map(l => bkT('bks_credit_h_moved', 'Ertelenen ders → yeni tarih {date}').replace('{date}', formatDateStr(l.date)));
-    const _unexplained = _pkgMonths - _moved.length - _remaining;
-    if (_unexplained > 0) _hist.push((_unexplained === 1 ? bkT('bks_credit_h_admin_one', '{n} hak Berkay Er tarafından düzenlendi — sorun için WhatsApp\'tan yaz.') : bkT('bks_credit_h_admin', '{n} hak Berkay Er tarafından düzenlendi — sorun için WhatsApp\'tan yaz.')).replace('{n}', _unexplained));
-  }
   // Paket hakkının üstüne Berkay Er'in eklediği net hak (geri alınanlar düşülür): "Kalan" paketten
   // büyükse kutu kendisiyle çelişmesin diye "+N Berkay Er'in eklediği" olarak gösterilir.
   const _logSum = (k, of) => _log.filter(x => x.kind === k && (!of || x.of === of)).reduce((a, x) => a + Math.max(1, x.n || 1), 0);
@@ -6607,10 +6695,9 @@ async function renderDashboard() {
         <p>${_pkgLine}</p>
         ${_pendLine ? `<p>${_pendLine}</p>` : ''}
         <p>${bkT('bks_credit_howto_html', 'Kullanmak için ders satırındaki <strong>Ertele</strong>\'ye bas (en az 2 saat önce). Ders 1 hafta ileri alınır; Berkay Er onaylayınca 1 hak düşer. Aynı hafta içinde saat değişikliği (<strong>Saati değiştir</strong>) de onaylanınca 1 hak kullanır.')}</p>
-        ${_hist.length ? `<div class="bk-credit-hist"><span class="bk-credit-note">${bkT('bks_credit_hist', 'Geçmiş')}</span><ul>${_hist.map(h => `<li>${escHtml(h)}</li>`).join('')}</ul></div>` : ''}
         <button type="button" class="btn btn-sm btn-dashed" onclick="window._openExtraCreditModal()">${bkT('bks_credit_buy', '+ Ek Hak Al (500 TL)')}</button>
       </div>
-    </details>${_remaining <= 0 ? bkCreditOutBar(Math.max(1, _pkgMonths + _extraAdded)) : ''}`;
+    </details>${_remaining <= 0 ? bkCreditOutBar(Math.max(1, _pkgMonths + _extraAdded)) : ''}${bkChangeBoxHtml(res)}`;
 
   // Extra lesson purchase button (not for trial)
   const hasFrozenLessons = lessons.some(l => l.status === 'frozen' && l.date >= today);
@@ -7318,7 +7405,7 @@ async function bkWithHoursAccess(user, proceed) {
   renderAccessView(user, 'gate');
 }
 // Yönetim bölümü ayrı dosyada; yalnız yönetici oturumunda yüklenir
-const BK_ADMIN_V = '202612052000';
+const BK_ADMIN_V = '202612052100';
 let _bkAdminLoad = null;
 function bkLoadAdmin() {
   if (_bkAdminLoad) return _bkAdminLoad;
