@@ -88,6 +88,28 @@
     adm_rl_bad: { tr: `Erteleme süresi 1 ile 24 saat arasında bir tam sayı olmalı.`, en: `The reschedule notice must be a whole number from 1 to 24 hours.` },
     adm_rl_ok: { tr: `Erteleme süresi: dersten {h} saat önce`, en: `Reschedule notice: {h} h before the lesson` },
     adm_rl_err: { tr: `Erteleme süresi kaydedilemedi`, en: `Couldn't save the reschedule notice` },
+    adm_chg_t: { tr: `Erteleme ve saat değişiklikleri`, en: `Reschedules and time changes` },
+    adm_chg_old: { tr: `eski kayıt`, en: `older record` },
+    adm_chg_k_credit: { tr: `Hak`, en: `Credit` },
+    adm_chg_k_time: { tr: `Saat değişikliği`, en: `Time change` },
+    adm_chg_k_week: { tr: `1 hafta erteleme`, en: `1-week reschedule` },
+    adm_chg_k_cascade: { tr: `Zincir kayma`, en: `Chain shift` },
+    adm_chg_c_added: { tr: `{n} hak verildi`, en: `{n} credit(s) given` },
+    adm_chg_c_revoked: { tr: `{n} hak sonlandırıldı`, en: `{n} credit(s) ended` },
+    adm_chg_c_used_l: { tr: `{date} dersi için {n} hak düştü`, en: `{n} credit(s) used for the {date} lesson` },
+    adm_chg_c_used: { tr: `{n} hak elle düşüldü`, en: `{n} credit(s) deducted manually` },
+    adm_chg_c_undo_up: { tr: `Düzeltme: {n} hak geri verildi`, en: `Correction: {n} credit(s) given back` },
+    adm_chg_c_undo_dn: { tr: `Düzeltme: {n} hak geri alındı`, en: `Correction: {n} credit(s) taken back` },
+    adm_chg_left: { tr: `kalan {n}`, en: `{n} left` },
+    adm_chg_used: { tr: `hak düştü`, en: `credit used` },
+    adm_chg_free: { tr: `hak düşmedi`, en: `no credit used` },
+    adm_chg_s_left: { tr: `Kalan hak`, en: `Credits left` },
+    adm_chg_s_used: { tr: `Kullanılan`, en: `Used` },
+    adm_chg_s_moves: { tr: `Taşınan ders`, en: `Lessons moved` },
+    adm_chg_s_out: { tr: `Hak bitti: {at}`, en: `Ran out: {at}` },
+    adm_chg_s_out_nd: { tr: `Hak bitti`, en: `Out of credits` },
+    adm_chg_more: { tr: `Tümünü göster ({n})`, en: `Show all ({n})` },
+    adm_chg_none: { tr: `Henüz erteleme ya da saat değişikliği yok.`, en: `No reschedules or time changes yet.` },
     adm_custom_price:          { tr: 'Özel fiyat', en: 'Custom price' },
     adm_day_closed:            { tr: 'Kapalı gün', en: 'Closed day' },
     adm_delete:                { tr: 'Sil', en: 'Delete' },
@@ -2883,7 +2905,8 @@ function admRenderStudents() {
         ${isTrial ? '' : `<span>${escHtml(bkT('adm_rl_label', 'Erteleme süresi'))} <span class="adm-ok">${escHtml(bkT('adm_rl_val', 'dersten {h} saat önce').replace('{h}', bkReschLeadH(s)))}</span>
           <button type="button" class="adm-linkbtn" data-act="rlead" data-adm-focus="${studentUid}:rlead">${escHtml(bkT('adm_edit', 'düzenle'))}</button></span>`}
       </div>
-      ${s.note ? `<p class="adm-snote">${escHtml(bkT('adm_student_note', 'Öğrenci notu'))}: “${escHtml(s.note)}”</p>` : ''}`;
+      ${s.note ? `<p class="adm-snote">${escHtml(bkT('adm_student_note', 'Öğrenci notu'))}: “${escHtml(s.note)}”</p>` : ''}
+      ${isTrial ? '' : admChangeBoxHtml(s)}`;
     left.querySelector('[data-act="phone"]').onclick = () => window.adminEditStudentPhone(studentUid, s.student_phone || '', s.student_name || s.student_email || '');
     const crTile = left.querySelector('[data-act="credits"]');
     if (crTile) crTile.onclick = () => adminGrantRescheduleCredit(studentUid, s);
@@ -3607,16 +3630,18 @@ async function adminBulkReschedule(studentUid, idxArr, allLessons) {
   if (!a) return;
   try {
     const upd = { lessons: updated };
+    const chgBase = Date.now();
     if (credit > 0 && a.checked) {
       let res = resData;
       const logs = [];
       moves.slice(0, useN).forEach((m, i) => {
         res = { reschedule_credits: consumeRescheduleCredit(res, m.oldDate) };
-        logs.push({ at: new Date(Date.now() + i).toISOString(), kind: 'used', lesson_date: m.oldDate, n: 1, by: 'admin' });
+        logs.push({ at: new Date(chgBase + i).toISOString(), kind: 'used', lesson_date: m.oldDate, n: 1, by: 'admin' });
       });
       upd.reschedule_credits = res.reschedule_credits;
       upd.reschedule_log = firebase.firestore.FieldValue.arrayUnion(...logs);
     }
+    upd.change_log = firebase.firestore.FieldValue.arrayUnion(...admChgEntries(moves, selN, credit > 0 && a.checked ? useN : 0, credit, 'admin', chgBase));
     const batch = db.batch();
     applySlotMovesToBatch(batch, moves, studentUid);
     batch.set(db.collection('reservations').doc(studentUid), upd, {merge:true});
@@ -5113,6 +5138,117 @@ function admEndDatePatch(res, lessons) {
   const last = (lessons || []).filter(l => l && l.date && l.status !== 'cancelled').map(l => l.date).sort().pop();
   return last && (!res || !res.end_date || last > res.end_date) ? { end_date: last } : {};
 }
+// ─── Değişiklik geçmişi (öğrenci detayı) ──────────────────
+// reservations.change_log: her taşıma bir kayıt { at, type: 'week'|'time', from: {date,time}, to: {date,time},
+// credit: hak düştü mü, left: işlemden sonra kalan hak, src: 'request'|'admin'|'cascade' }. Hak düşen kaydın
+// reschedule_log 'used' satırıyla aynı `at`i taşır (geçmişte tek satır görünür). Bu alan gelmeden önceki
+// taşımalar derslerin üzerindeki izden (from_date / self_changed_from) türetilir.
+// moves[0..selN) seçilen dersler (ilk consumeN'i hak düşer), kalanı zincirleme kayanlar.
+function admChgEntries(moves, selN, consumeN, creditBefore, src, base) {
+  const t0 = base || Date.now();
+  return moves.map((m, i) => {
+    const used = i < consumeN;
+    return { at: new Date(t0 + i).toISOString(), type: 'week', from: { date: m.oldDate, time: m.time }, to: { date: m.newDate, time: m.time },
+      credit: used, left: Math.max(0, creditBefore - Math.min(i + 1, consumeN)), src: i < selN ? src : 'cascade' };
+  });
+}
+// reschedule_log'u sondan başa oynatır: her kaydın ardından kalan hak (güncel toplamdan geriye)
+function admCreditTimeline(res) {
+  const log = admCreditLog(res);
+  let cur = totalRescheduleCredits(res);
+  const out = new Array(log.length);
+  for (let i = log.length - 1; i >= 0; i--) {
+    const x = log[i], n = Math.max(1, x.n || 1);
+    const d = (x.kind === 'added' || (x.kind === 'undo' && x.up)) ? n : -n;
+    out[i] = { x, d, left: Math.max(0, cur) };
+    cur -= d;
+  }
+  return out;
+}
+// Tek liste: taşımalar + hak olayları (verildi / sonlandırıldı / elle düşüldü / geri alındı), yeniden eskiye
+function admChangeHistory(res) {
+  const tl = admCreditTimeline(res);
+  const cl = Array.isArray(res.change_log) ? res.change_log.filter(x => x && x.from && x.to && x.from.date && x.to.date) : [];
+  const ev = cl.map(x => ({ at: x.at, type: x.type === 'time' ? 'time' : 'week', from: x.from, to: x.to, credit: !!x.credit, left: typeof x.left === 'number' ? x.left : null, src: x.src || '' }));
+  const byAt = new Set(cl.map(x => x.at));
+  tl.forEach(t => { if (byAt.has(t.x.at)) t.taken = true; });
+  // Eski taşımalar: change_log'da hedefi olmayan dersler
+  const logged = new Set(cl.map(x => x.to.date + '_' + x.to.time));
+  const grab = (date, tc) => tl.find(t => !t.taken && t.x.kind === 'used' && t.x.lesson_date === date && (tc ? t.x.via === 'time_change' : t.x.via !== 'time_change'));
+  (res.lessons || []).forEach(l => {
+    if (!l || !l.date || logged.has(l.date + '_' + l.time)) return;
+    const f = l.self_changed_from;
+    let e = null;
+    if (f && f.date) {
+      const u = grab(f.date, true); if (u) u.taken = true;
+      e = { at: l.self_changed_at || (u && u.x.at) || null, type: 'time', from: f, to: { date: l.date, time: l.time }, credit: u ? true : (tl.length ? false : null), left: u ? u.left : null, src: 'request' };
+    } else if (l.from_date && l.from_date !== l.date) {
+      const u = grab(l.from_date, false); if (u) u.taken = true;
+      e = { at: u ? u.x.at : null, type: 'week', from: { date: l.from_date, time: l.time }, to: { date: l.date, time: l.time }, credit: u ? true : (tl.length ? false : null), left: u ? u.left : null, src: '' };
+    }
+    if (e) ev.push(e);
+  });
+  // Taşımaya bağlanmayan hak olayları da (ör. eski "used" kaydı, +1 hak, bitir) aynı listede
+  tl.forEach(t => { if (!t.taken) ev.push({ at: t.x.at, type: 'credit', x: t.x, d: t.d, left: t.left }); });
+  const key = e => e.at ? new Date(e.at).getTime() || 0 : dateStrToObj(e.to ? e.to.date : '1970-01-01').getTime() / 1e3;
+  ev.sort((a, b) => key(b) - key(a));
+  // Hakkın bittiği an: güncel toplam 0 ise, kalanı 0'a indiren son olay
+  let outAt = null;
+  if (totalRescheduleCredits(res) <= 0) {
+    for (let i = tl.length - 1; i >= 0; i--) { if (tl[i].left === 0 && tl[i].d < 0) { outAt = tl[i].x.at; } if (tl[i].left > 0) break; }
+  }
+  return { ev, outAt };
+}
+function admChgSlot(p) {
+  try { return bkSlotLabel(p.date, p.time || ''); } catch (_) { return `${p.date} ${p.time || ''}`; }
+}
+function admChgRowHtml(e) {
+  const when = e.at ? admWhen(e.at) : bkT('adm_chg_old', 'eski kayıt');
+  if (e.type === 'credit') {
+    const plus = e.d > 0, n = Math.abs(e.d);
+    const x = e.x;
+    const txt = x.kind === 'added' ? bkT('adm_chg_c_added', '{n} hak verildi')
+      : x.kind === 'revoked' ? bkT('adm_chg_c_revoked', '{n} hak sonlandırıldı')
+      : x.kind === 'used' ? (x.lesson_date ? bkT('adm_chg_c_used_l', '{date} dersi için {n} hak düştü').replace('{date}', formatDateStr(x.lesson_date)) : bkT('adm_chg_c_used', '{n} hak elle düşüldü'))
+      : plus ? bkT('adm_chg_c_undo_up', 'Düzeltme: {n} hak geri verildi') : bkT('adm_chg_c_undo_dn', 'Düzeltme: {n} hak geri alındı');
+    return `<li class="adm-chg-li"><span class="adm-chg-when">${escHtml(when)}</span>
+      <span class="adm-chg-kind is-credit">${escHtml(bkT('adm_chg_k_credit', 'Hak'))}</span>
+      <span class="adm-chg-move">${escHtml(txt.replace('{n}', n))}${x.reason ? ` <span class="adm-cr-why">“${escHtml(x.reason)}”</span>` : ''}</span>
+      <span class="adm-chg-cr ${plus ? 'is-plus' : 'is-minus'}">${plus ? '+' : '−'}${n} · ${escHtml(bkT('adm_chg_left', 'kalan {n}').replace('{n}', e.left))}</span></li>`;
+  }
+  const kind = e.type === 'time' ? bkT('adm_chg_k_time', 'Saat değişikliği') : e.src === 'cascade' ? bkT('adm_chg_k_cascade', 'Zincir kayma') : bkT('adm_chg_k_week', '1 hafta erteleme');
+  const cr = e.credit === true
+    ? `<span class="adm-chg-cr is-minus">−1 · ${escHtml(e.left == null ? bkT('adm_chg_used', 'hak düştü') : bkT('adm_chg_left', 'kalan {n}').replace('{n}', e.left))}</span>`
+    : e.credit === false ? `<span class="adm-chg-cr">${escHtml(bkT('adm_chg_free', 'hak düşmedi'))}</span>` : '<span class="adm-chg-cr"></span>';
+  return `<li class="adm-chg-li"><span class="adm-chg-when">${escHtml(when)}</span>
+    <span class="adm-chg-kind${e.type === 'time' ? ' is-time' : ''}">${escHtml(kind)}</span>
+    <span class="adm-chg-move">${escHtml(admChgSlot(e.from))} <span aria-hidden="true">→</span><span class="sr-only">→</span> <strong>${escHtml(admChgSlot(e.to))}</strong></span>
+    ${cr}</li>`;
+}
+// Öğrenci detayındaki kutu: özet (kalan · kullanılan · bitiş anı) + liste (6 satır, gerisi "tümünü göster")
+function admChangeBoxHtml(s) {
+  const { ev, outAt } = admChangeHistory(s);
+  const total = totalRescheduleCredits(s);
+  const log = admCreditLog(s);
+  const sum = k => Math.max(0, log.filter(x => x.kind === k).reduce((a, x) => a + Math.max(1, x.n || 1), 0)
+    - log.filter(x => x.kind === 'undo' && x.of === k).reduce((a, x) => a + Math.max(1, x.n || 1), 0));
+  const used = log.length ? sum('used') : ev.filter(e => e.credit === true).length;
+  const moves = ev.filter(e => e.type !== 'credit');
+  const facts = [
+    `${escHtml(bkT('adm_chg_s_left', 'Kalan hak'))} <strong class="${total > 0 ? 'is-info' : 'is-err'}">${total}</strong>`,
+    `${escHtml(bkT('adm_chg_s_used', 'Kullanılan'))} <strong>${used}</strong>`,
+    `${escHtml(bkT('adm_chg_s_moves', 'Taşınan ders'))} <strong>${moves.length}</strong>`,
+    total <= 0 ? `<span class="adm-chg-out">${escHtml(outAt ? bkT('adm_chg_s_out', 'Hak bitti: {at}').replace('{at}', admWhen(outAt)) : bkT('adm_chg_s_out_nd', 'Hak bitti'))}</span>` : '',
+  ].filter(Boolean).join('<span class="adm-chg-dot" aria-hidden="true">·</span>');
+  const rows = ev.map(admChgRowHtml);
+  const SHOW = 6;
+  return `<section class="adm-chg" aria-label="${escHtml(bkT('adm_chg_t', 'Erteleme ve saat değişiklikleri'))}">
+    <div class="adm-chg-head"><span class="adm-chg-t">${escHtml(bkT('adm_chg_t', 'Erteleme ve saat değişiklikleri'))}</span><span class="adm-chg-sum">${facts}</span></div>
+    ${rows.length ? `<ul class="adm-chg-ul">${rows.slice(0, SHOW).join('')}</ul>${rows.length > SHOW ? `<details class="adm-chg-more"><summary>${escHtml(bkT('adm_chg_more', 'Tümünü göster ({n})').replace('{n}', rows.length))}</summary><ul class="adm-chg-ul">${rows.slice(SHOW).join('')}</ul></details>` : ''}`
+      : `<p class="adm-chg-empty">${escHtml(bkT('adm_chg_none', 'Henüz erteleme ya da saat değişikliği yok.'))}</p>`}
+  </section>`;
+}
+
 function admPlanReschedule(lessons, idx) {
   const updated = lessons.map(l => ({ ...l }));
   const moves = [];
@@ -5159,10 +5295,12 @@ async function adminRescheduleLesson(studentUid, lessonIdx, allLessons, lesson, 
   try {
     const batch = db.batch();
     const upd = { lessons: updatedLessons, ...admEndDatePatch(resData, updatedLessons) };
+    const chg = admChgEntries(moves, 1, consume ? 1 : 0, credit, opts.request ? 'request' : 'admin');
+    upd.change_log = firebase.firestore.FieldValue.arrayUnion(...chg);
     if (consume) {
       upd.reschedule_credits = consumeRescheduleCredit(resData, lesson.date);
       // reschedule_log: öğrenci panelindeki "Erteleme Hakkı → Geçmiş" satırı (hak gerçekten düştüyse)
-      upd.reschedule_log = firebase.firestore.FieldValue.arrayUnion({ at: new Date().toISOString(), kind: 'used', lesson_date: lesson.date, n: 1, by: 'admin' });
+      upd.reschedule_log = firebase.firestore.FieldValue.arrayUnion({ at: chg[0].at, kind: 'used', lesson_date: lesson.date, n: 1, by: 'admin' });
     }
     batch.set(db.collection('reservations').doc(studentUid), upd, {merge:true});
     applySlotMovesToBatch(batch, moves, studentUid);
@@ -5248,10 +5386,12 @@ async function admApplyTimeChange(reqRef, r) {
   });
   const batch = db.batch();
   const upd = { lessons, last_self_change_at: firebase.firestore.FieldValue.serverTimestamp(), ...admEndDatePatch(resData, lessons) };
+  const chgAt = new Date().toISOString();
+  upd.change_log = firebase.firestore.FieldValue.arrayUnion({ at: chgAt, type: 'time', from: { date: r.lesson_date, time: r.lesson_time }, to: { date: r.new_date, time: r.new_time }, credit: consume, left: consume ? credit - 1 : credit, src: 'request' });
   if (consume) {
     upd.reschedule_credits = consumeRescheduleCredit(resData, r.lesson_date);
     // reschedule_log: öğrenci panelindeki "Erteleme Hakkı → Geçmiş" satırı (via: saat değişikliği)
-    upd.reschedule_log = firebase.firestore.FieldValue.arrayUnion({ at: new Date().toISOString(), kind: 'used', via: 'time_change', lesson_date: r.lesson_date, n: 1, by: 'admin' });
+    upd.reschedule_log = firebase.firestore.FieldValue.arrayUnion({ at: chgAt, kind: 'used', via: 'time_change', lesson_date: r.lesson_date, n: 1, by: 'admin' });
   }
   batch.update(resRef, upd);
   const oldSlot = await db.collection('booked_slots').doc(oldId).get();
