@@ -442,6 +442,13 @@
     bk_rule_reschedule_desc: { tr: `Paketin kaç aylıksa o kadar erteleme hakkın olur (1 ay = 1 hak, 3 ay = 3 hak); hakları paket süresince istediğin derste kullanabilirsin. Ertele dersi 1 hafta ileri alır ve Berkay Er onaylayınca 1 hak düşer. Aynı hafta içinde saat değişikliği (Saati değiştir) de onaylanınca 1 hak kullanır; hakkın kalmadıysa ders ertelenemez ve saati değiştirilemez. Ek hak 500 TL.`, en: `You get as many reschedule credits as your package has months (1 month = 1, 3 months = 3); use them on any lesson during the package. Reschedule moves a lesson one week later and uses 1 credit once Berkay Er approves. Changing the time within the same week (Change time) also uses 1 credit once approved; with no credits left you can neither reschedule nor change the time. Extra credits cost 500 TL.` },
     bk_rule_notice_desc: { tr: `Erteleme en az 2 saat önceden talep edilir; ders 1 hafta ileri alınır.`, en: `A reschedule must be requested at least 2 hours ahead; the lesson moves one week later.` },
     bk_rule_limit_desc: { tr: `Kullanılmayan haklar paket bitince sona erer.`, en: `Unused credits expire when the package ends.` },
+    bk_rule_buy: { tr: `Ek Hak Satın Almak Zorunlu mu?`, en: `Do I have to buy extra credits?` },
+    bk_rule_buy_desc: { tr: `Hayır, zorunlu değil. Paketinle gelen erteleme hakların bitince derslerin planlanan gün ve saatte yapılmaya devam eder. Ek hak (500 TL) yalnız hakların bittikten sonra bir dersi yine ertelemek ya da saatini değiştirmek istersen gerekir; almazsan ders ertelenemez ve saati değiştirilemez. Derse katılmazsan Devamsızlık kuralı geçerlidir. Berkay Er'in kendi yaptığı ya da hak düşürmeden onayladığı değişikliklerde hakkın düşmez; bunlar panelinde “Hediye” diye görünür.`, en: `No, it isn't. When the credits that came with your package run out, your lessons keep happening at their planned day and time. An extra credit (500 TL) is only needed if you still want to reschedule a lesson or change its time after your credits are used up; without one the lesson can't be rescheduled or moved. If you miss a lesson, the Absence rule applies. Changes Berkay Er makes himself, or approves without using a credit, don't use your credits; they show as “Gift” in your panel.` },
+    bk_rule_again_tag: { tr: `Kurallarda güncelleme · tekrar gösteriliyor`, en: `Rules update · shown again` },
+    bk_rule_again_note: { tr: `Bu kural zaten vardı; sorun yaşandığı için daha açık yazıp tekrar gösteriyoruz.`, en: `This rule was already in place; because of confusion we've written it more clearly and are showing it again.` },
+    bk_rules_v4_title: { tr: `Ek erteleme hakkı satın almak zorunlu değil`, en: `Buying extra reschedule credits isn't required` },
+    bk_rules_v4_body: { tr: `Bu kural zaten vardı; sorun yaşandığı için daha açık yazıp tekrar gösteriyoruz. Okuyup onayla.`, en: `This rule was already in place; because of confusion we've written it more clearly and are showing it again. Please read and accept.` },
+    bks_rc_buy: { tr: `<strong class="text-accent">Hayır, zorunlu değil.</strong> Paketinle gelen erteleme hakların bitince derslerin planlanan gün ve saatte yapılmaya devam eder. Ek hak (500 TL) yalnız hakların bittikten sonra bir dersi yine ertelemek ya da saatini değiştirmek istersen gerekir; almazsan ders ertelenemez ve saati değiştirilemez. Derse katılmazsan Devamsızlık kuralı geçerlidir. Berkay Er'in kendi yaptığı ya da hak düşürmeden onayladığı değişikliklerde hakkın düşmez; bunlar panelinde “Hediye” diye görünür.`, en: `<strong class="text-accent">No, it isn't.</strong> When the credits that came with your package run out, your lessons keep happening at their planned day and time. An extra credit (500 TL) is only needed if you still want to reschedule a lesson or change its time after your credits are used up; without one the lesson can't be rescheduled or moved. If you miss a lesson, the Absence rule applies. Changes Berkay Er makes himself, or approves without using a credit, don't use your credits; they show as “Gift” in your panel.` },
     bk_rule_late:          { tr: 'Derse Geç Kalma',     en: 'Late Arrival' },
     bk_rule_late_desc:     { tr: 'Derse 10 dakika içinde girilmezse ders yapılmış sayılır.', en: 'If you do not join within 10 minutes the lesson is counted as completed.' },
     bk_rule_absence:       { tr: 'Devamsızlık',         en: 'Absence' },
@@ -463,7 +470,7 @@
     bk_retry_btn:          { tr: '↺ Yeniden Dene',      en: '↺ Try Again' },
     bk_new_request_btn:    { tr: '+ Yeni Talep Oluştur', en: '+ Create New Request' },
     bk_lab_before:         { tr: 'Derse başlamadan önce Ableton Lab\'ı tamamla', en: 'Complete Ableton Lab before your lessons' },
-    bk_reschedule_no_credit: { tr: `Erteleme hakkın bitti. Ertelemek için erteleme hakkı satın almalısın.`, en: `You're out of reschedule credits. To reschedule, you need to buy a reschedule credit.` },
+    bk_reschedule_no_credit: { tr: `Erteleme hakkın bitti. Yine ertelemek istersen ek hak alabilirsin (zorunlu değil; dersin planlanan saatte yapılır).`, en: `You're out of reschedule credits. You can buy an extra credit if you still want to reschedule (optional; the lesson stays at its planned time).` },
     bks_chg_t: { tr: `Erteleme ve saat değişikliklerin`, en: `Your reschedules and time changes` },
     bks_chg_old: { tr: `eski kayıt`, en: `older record` },
     bks_chg_left: { tr: `kalan {n}`, en: `{n} left` },
@@ -475,6 +482,14 @@
     bks_chg_k_edit: { tr: `Berkay Er değiştirdi`, en: `Changed by Berkay Er` },
     bks_chg_k_cascade: { tr: `Otomatik kayma`, en: `Automatic shift` },
     bks_chg_c_added: { tr: `Berkay Er {n} hak ekledi`, en: `Berkay Er added {n} credit(s)` },
+    bks_chg_c_gift: { tr: `Berkay Er sana {n} erteleme hakkı hediye etti`, en: `Berkay Er gave you {n} reschedule credit(s) as a gift` },
+    bks_chg_c_paid: { tr: `{n} ek erteleme hakkı satın aldın`, en: `You bought {n} extra reschedule credit(s)` },
+    bks_chg_gift: { tr: `Hediye`, en: `Gift` },
+    bks_chg_k_adm_week: { tr: `Berkay Er erteledi`, en: `Rescheduled by Berkay Er` },
+    bks_chg_k_adm_time: { tr: `Berkay Er saatini değiştirdi`, en: `Time changed by Berkay Er` },
+    bks_chg_by_adm: { tr: `Berkay Er yaptı`, en: `done by Berkay Er` },
+    bks_chg_by_req: { tr: `Senin talebin · Berkay Er onayladı`, en: `your request · approved by Berkay Er` },
+    bks_chg_by_cascade: { tr: `önceki erteleme yüzünden kaydı`, en: `moved by an earlier reschedule` },
     bks_chg_c_revoked: { tr: `Berkay Er {n} hakkı sonlandırdı`, en: `Berkay Er ended {n} credit(s)` },
     bks_chg_c_used_l: { tr: `{date} dersi için {n} hak düştü`, en: `{n} credit(s) used for the {date} lesson` },
     bks_chg_c_used: { tr: `Berkay Er {n} hak düştü`, en: `Berkay Er deducted {n} credit(s)` },
@@ -486,7 +501,7 @@
     bks_chg_s_out_nd: { tr: `Hakkın bitti`, en: `Out of credits` },
     bks_chg_more: { tr: `Tümünü göster ({n})`, en: `Show all ({n})` },
     bks_cr_out_h: { tr: `Erteleme hakkın bitti`, en: `You're out of reschedule credits` },
-    bks_cr_out_p_html: { tr: `Bundan sonra dersini <strong>ertelemek</strong> ya da <strong>saatini değiştirmek</strong> için <strong>erteleme hakkı satın almalısın</strong>. Her hak <strong>500 TL</strong>; ödemeni bildirince hak hesabına tanımlanır.`, en: `From now on, to <strong>reschedule</strong> a lesson or <strong>change its time</strong> you <strong>need to buy a reschedule credit</strong>. Each credit is <strong>500 TL</strong>; it's added to your account once you report the payment.` },
+    bks_cr_out_p_html: { tr: `Satın almak <strong>zorunlu değil</strong>: almazsan derslerin planlanan gün ve saatte yapılır. Bundan sonra bir dersini yine <strong>ertelemek</strong> ya da <strong>saatini değiştirmek</strong> istersen <strong>erteleme hakkı satın alman gerekir</strong>. Her hak <strong>500 TL</strong>; ödemeni bildirince hak hesabına tanımlanır.`, en: `Buying is <strong>not required</strong>: if you don't, your lessons happen at their planned day and time. From now on, if you still want to <strong>reschedule</strong> a lesson or <strong>change its time</strong>, you <strong>need to buy a reschedule credit</strong>. Each credit is <strong>500 TL</strong>; it's added to your account once you report the payment.` },
     bks_cr_out_n: { tr: `{n}/{n} hak kullanıldı · 0 kaldı`, en: `{n}/{n} credits used · 0 left` },
     bks_cr_out_btn: { tr: `+ Erteleme hakkı satın al`, en: `+ Buy a reschedule credit` },
     bk_resched_req_note: { tr: `Talebin Berkay Er’e iletilir — onaylayınca takvimin güncellenir ve sana bildirim gelir.`, en: `Your request goes to Berkay Er — once approved, your schedule updates and you get notified.` },
@@ -531,7 +546,7 @@
     bk_reschedule_disabled: { tr: `Ödemen onaylanınca saat değiştirme ve erteleme açılır.`, en: `Changing and rescheduling lessons opens once your payment is confirmed.` },
 
     // ── Ders saati değişikliği talebi (Berkay Er onaylar, 1 erteleme hakkı düşer; "_trial" = deneme dersi, hak yok) ──
-    bk_sc_nocredit: { tr: `Erteleme hakkın bitti — saat değiştirmek için hak satın almalısın.`, en: `Out of reschedule credits — buy one to change the time.` },
+    bk_sc_nocredit: { tr: `Erteleme hakkın bitti — saati değiştirmek istersen ek hak alabilirsin (zorunlu değil).`, en: `Out of reschedule credits — an extra credit is optional if you want to change the time.` },
     bk_sc_foot_trial: { tr: `Talebin Berkay Er'e WhatsApp + e-posta ile gider; onaylayınca ders yeni saate taşınır. Dersine 5 saatten az kaldıysa saat değişikliği kapanır.`, en: `Your request goes to Berkay Er by WhatsApp + email; once he approves, the lesson moves to the new time. Within 5 hours of the lesson time changes close.` },
     bk_wk_lead_html_trial: { tr: `Yeni saati seç, talebin Berkay Er'e gitsin; onaylanınca dersin taşınır. Şart: dersine <strong>en az 5 saat</strong> olmalı ve yeni saat de en az 5 saat sonra olmalı.`, en: `Pick a new time and your request goes to Berkay Er; once approved the lesson moves. Condition: your lesson must be <strong>at least 5 hours</strong> away, and the new time must also be at least 5 hours away.` },
     bk_wk_lead_m_html_trial: { tr: `Talep gönder — onaylanınca taşınır. Dersine <strong>en az 5 saat</strong> olmalı.`, en: `Send a request — moves once approved. Your lesson must be <strong>at least 5 hours</strong> away.` },
@@ -1703,9 +1718,9 @@
     bk_sc_err_net: { tr: `Bağlantı sorunu — saat değiştirilemedi. Seçimin duruyor, tekrar dene.`, en: `Connection problem — the time wasn’t changed. Your pick is kept; try again.` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_why_2h: { tr: `Derse 2 saatten az kaldı`, en: `Less than 2 hours to go` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_why_pending: { tr: `Hakkın bekleyen talepte`, en: `Your credit is in a pending request` },   // booking-ogrenci (başlangıç dostu)
-    bk_resch_why_none: { tr: `Erteleme hakkın bitti — hak satın almalısın`, en: `Out of credits — buy a reschedule credit` },   // booking-ogrenci (başlangıç dostu)
+    bk_resch_why_none: { tr: `Erteleme hakkın bitti — ek hak isteğe bağlı`, en: `Out of credits — extra credit optional` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_hint_pending: { tr: `Erteleme hakkın bekleyen talepte — Berkay Er yanıtlayınca yeniden erteleyebilirsin.`, en: `Your reschedule credit is in a pending request — you can reschedule again after Berkay Er replies.` },   // booking-ogrenci (başlangıç dostu)
-    bk_resch_hint_none: { tr: `Erteleme hakkın bitti. Dersini ertelemek ya da saatini değiştirmek için erteleme hakkı satın almalısın.`, en: `You're out of reschedule credits. To reschedule or change a lesson time, you need to buy a reschedule credit.` },   // booking-ogrenci (başlangıç dostu)
+    bk_resch_hint_none: { tr: `Erteleme hakkın bitti. Dersini yine ertelemek ya da saatini değiştirmek istersen ek hak alabilirsin; zorunlu değil, almazsan dersin planlanan gün ve saatte yapılır.`, en: `You're out of reschedule credits. If you still want to reschedule or change a lesson time you can buy an extra credit; it's optional, and without one your lesson happens at its planned day and time.` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_uses: { tr: `Bu talep onaylanınca <strong>1 erteleme hakkı</strong> kullanılır (kalan: {a} → {b}).`, en: `Once approved, this uses <strong>1 reschedule credit</strong> (left: {a} → {b}).` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_cascade: { tr: `Yeni tarihte zaten bir dersin var; bu yüzden {n} dersin daha birer hafta ileri kayar.`, en: `You already have a lesson on the new date, so {n} more of your lessons move one week later too.` },   // booking-ogrenci (başlangıç dostu)
     bk_resch_end: { tr: `Paketinin son dersi {old} yerine <strong>{new}</strong> olur.`, en: `Your package’s last lesson becomes <strong>{new}</strong> instead of {old}.` },   // booking-ogrenci (başlangıç dostu)

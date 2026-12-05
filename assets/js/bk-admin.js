@@ -4085,6 +4085,8 @@ async function admCreditApply(uid, mutate, entry) {
     if (delta) {
       const e = { at: new Date().toISOString(), by: 'admin', n: Math.abs(delta), kind: (entry && entry.kind) || (delta > 0 ? 'added' : 'revoked') };
       if (entry && entry.reason) e.reason = String(entry.reason).slice(0, 200);
+      if (entry && entry.gift === true) e.gift = true;
+      if (entry && entry.paid === true) e.paid = true;
       if (e.kind === 'undo') { e.up = delta > 0; if (entry.of) e.of = entry.of; }
       upd.reschedule_log = admCreditLog(res).concat([e]).slice(-50);
     }
@@ -4141,13 +4143,15 @@ async function admCreditGive(uid, res) {
     eyebrow: bkT('adm_cr_eyebrow', 'Erteleme hakkı'),
     title: bkT('adm_cr_add_t', '+1 erteleme hakkı ver'),
     body: `<p class="adm-ask-big">${escHtml(bkT('adm_cr_left', 'Kalan'))}: <strong>${total}</strong> → <strong class="text-accent">${total + 1}</strong></p>
-      <p class="adm-ask-note">${escHtml(bkT('adm_cr_add_n', 'Ek hak ücreti 500 TL. Öğrenci yeni hakkı hemen panelinde görür ve erteleme talebi gönderebilir.'))}</p>`,
-    input: { label: bkT('adm_cr_reason_l', 'Not (isteğe bağlı · öğrenci de görür)'), placeholder: bkT('adm_cr_add_ph', 'Ör. Ek hak satın aldı (500 TL)') },
-    ok: bkT('adm_cr_add_ok', '+1 hak ver'),
+      <p class="adm-ask-note">${escHtml(bkT('adm_cr_add_n2', 'Öğrenci panelinde bu hak "Hediye" ya da "Satın aldın" diye görünür.'))}</p>`,
+    input: { label: bkT('adm_cr_reason_l', 'Not (isteğe bağlı · öğrenci de görür)'), placeholder: bkT('adm_cr_add_ph2', 'Ör. Geçen hafta ders kaçtığı için') },
+    choices: [
+      { label: bkT('adm_cr_add_gift', 'Hediye olarak ver'), value: 'gift', cls: 'btn-primary' },
+      { label: bkT('adm_cr_add_paid', 'Satın aldı (500 TL)'), value: 'paid', cls: 'btn-ghost' }],
   });
   if (!a) return;
   try {
-    const r = await admCreditApply(uid, credits => admCreditAdd(credits), { kind: 'added', reason: a.text });
+    const r = await admCreditApply(uid, credits => admCreditAdd(credits), { kind: 'added', reason: a.text, gift: a.value === 'gift', paid: a.value === 'paid' });
     admCreditToast(uid, r, bkT('adm_cr_added_toast', '✓ 1 hak eklendi — kalan {n}').replace('{n}', r.after), 'added');
   } catch (e) { const c = errId(); toast(`Hata (${c}): ` + (e.message || e.code), true); }
 }
@@ -4183,7 +4187,7 @@ function admCreditLogLine(x) {
   const sign = plus ? `+${n}` : `−${n}`;
   const txt = x.kind === 'used'
     ? (x.lesson_date ? (x.via === 'time_change' ? bkT('adm_cr_h_used_tc', 'Kullanıldı — {date} dersinin saati değişti') : bkT('adm_cr_h_used_l', 'Kullanıldı — {date} dersi ertelendi')).replace('{date}', formatDateStr(x.lesson_date)) : bkT('adm_cr_h_used', 'Kullanıldı (elle düşüldü)'))
-    : x.kind === 'added' ? bkT('adm_cr_h_added', 'Hak verildi')
+    : x.kind === 'added' ? (bkCreditPaid(x) ? bkT('adm_cr_h_paid', 'Hak verildi — satın aldı') : x.gift ? bkT('adm_cr_h_gift', 'Hak verildi — hediye') : bkT('adm_cr_h_added', 'Hak verildi'))
     : x.kind === 'undo' ? (x.of === 'added' ? bkT('adm_cr_h_undo_added', 'Geri alındı — verilen hak iptal')
       : x.of === 'used' ? bkT('adm_cr_h_undo_used', 'Geri alındı — düşülen hak iade')
       : x.of === 'revoked' ? bkT('adm_cr_h_undo_revoked', 'Geri alındı — sonlandırılan haklar iade')
@@ -5184,7 +5188,7 @@ function admChgRowHtml(e) {
   if (e.type === 'credit') {
     const plus = e.d > 0, n = Math.abs(e.d);
     const x = e.x;
-    const txt = x.kind === 'added' ? bkT('adm_chg_c_added', '{n} hak verildi')
+    const txt = x.kind === 'added' ? (bkCreditPaid(x) ? bkT('adm_chg_c_paid', '{n} hak verildi — satın aldı') : x.gift ? bkT('adm_chg_c_gift', '{n} hak verildi — hediye') : bkT('adm_chg_c_added', '{n} hak verildi'))
       : x.kind === 'revoked' ? bkT('adm_chg_c_revoked', '{n} hak sonlandırıldı')
       : x.kind === 'used' ? (x.lesson_date ? bkT('adm_chg_c_used_l', '{date} dersi için {n} hak düştü').replace('{date}', formatDateStr(x.lesson_date)) : bkT('adm_chg_c_used', '{n} hak elle düşüldü'))
       : plus ? bkT('adm_chg_c_undo_up', 'Düzeltme: {n} hak geri verildi') : bkT('adm_chg_c_undo_dn', 'Düzeltme: {n} hak geri alındı');
@@ -5196,7 +5200,7 @@ function admChgRowHtml(e) {
   const kind = e.type === 'time' ? bkT('adm_chg_k_time', 'Saat değişikliği') : e.type === 'edit' ? bkT('adm_chg_k_edit', 'Senin düzenlemen') : e.src === 'cascade' ? bkT('adm_chg_k_cascade', 'Zincir kayma') : bkT('adm_chg_k_week', '1 hafta erteleme');
   const cr = e.credit === true
     ? `<span class="adm-chg-cr is-minus">−1 · ${escHtml(e.left == null ? bkT('adm_chg_used', 'hak düştü') : bkT('adm_chg_left', 'kalan {n}').replace('{n}', e.left))}</span>`
-    : e.credit === false ? `<span class="adm-chg-cr">${escHtml(bkT('adm_chg_free', 'hak düşmedi'))}</span>` : '<span class="adm-chg-cr"></span>';
+    : e.credit === false ? `<span class="adm-chg-cr${e.src === 'cascade' ? '' : ' is-plus'}">${escHtml(e.src === 'cascade' ? bkT('adm_chg_free', 'hak düşmedi') : bkT('adm_chg_free_gift', 'hediye · hak düşmedi'))}</span>` : '<span class="adm-chg-cr"></span>';
   return `<li class="adm-chg-li"><span class="adm-chg-when">${escHtml(when)}</span>
     <span class="adm-chg-kind${e.type === 'time' ? ' is-time' : ''}">${escHtml(kind)}</span>
     <span class="adm-chg-move">${escHtml(admChgSlot(e.from))} → <strong>${escHtml(admChgSlot(e.to))}</strong></span>
