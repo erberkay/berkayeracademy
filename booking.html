@@ -6557,10 +6557,14 @@ async function renderDashboard() {
   initPlacementTest('ptSlotDash', _ptDashNag);
 
   const avEl = document.getElementById('dashAv');
-  avEl.classList.toggle('ava-initial', !_user.photoURL);
-  if (_user.photoURL) { const _pi=document.createElement('img');_pi.src=_user.photoURL;_pi.alt='';avEl.innerHTML='';avEl.appendChild(_pi); }
-  else avEl.textContent = ((_user.displayName || '').trim() || (_user.email || '').split('@')[0] || '?').charAt(0).toLocaleUpperCase('tr-TR');
-  document.getElementById('dashName').textContent = _user.displayName || (window._i18n?.t('bk_student_fallback')||'Öğrenci');
+  // Önizlemede (admin) panel, gösterilen öğrencinin adı/fotoğrafıyla
+  const _pvRes = (_bkAdminPreview && _bkDemoRes) ? _bkDemoRes : null;
+  const _avPhoto = _pvRes ? (_pvRes.student_photo || '') : _user.photoURL;
+  const _avName = (_pvRes && _pvRes.student_name) || (_user.displayName || '').trim() || (_user.email || '').split('@')[0] || '?';
+  avEl.classList.toggle('ava-initial', !_avPhoto);
+  if (_avPhoto) { const _pi=document.createElement('img');_pi.src=_avPhoto;_pi.alt='';avEl.innerHTML='';avEl.appendChild(_pi); }
+  else avEl.textContent = _avName.charAt(0).toLocaleUpperCase('tr-TR');
+  document.getElementById('dashName').textContent = (_bkAdminPreview && _bkDemoRes && _bkDemoRes.student_name) || _user.displayName || (window._i18n?.t('bk_student_fallback')||'Öğrenci');
 
   const isTrial = res.lesson_type === 'trial';
   const _trialLbl = window._i18n?.t('bk_trial_label')||'Deneme Dersi';
@@ -6796,20 +6800,22 @@ async function renderDashboard() {
 
   // Bekleyen erteleme talepleri — ilgili derste butonu "onay bekliyor"a çevirir ve kullanılabilir
   // haktan düşülür (aynı hakla ikinci talep gönderilemesin).
+  // Sorgu kimin için: öğrencinin kendisi; admin "öğrencinin panelini gör"de o öğrenci; örnek demoda yok
+  const _qUid = (_bkAdminPreview && _bkDemoRes) ? (_bkDemoRes._previewUid || null) : _user.uid;
   const _pendingResched = new Set();
-  try {
+  if (_qUid) try {
     const _prq = await db.collection('lesson_requests')
-      .where('from_uid', '==', _user.uid)
+      .where('from_uid', '==', _qUid)
       .where('type', '==', 'reschedule_request')
       .where('status', '==', 'pending').get();
     _prq.forEach(d => { const x = d.data(); _pendingResched.add(x.lesson_date + '_' + x.lesson_time); });
   } catch {}
   // Bekleyen saat değişikliği talepleri — ders taşınmadı; kartta / satırda "Saat talebi bekliyor"
   const _pendingTc = new Map();
-  if (!(_bkAdminPreview && _bkDemoRes)) {
+  if (_qUid) {
     try {
       const _ptc = await db.collection('lesson_requests')
-        .where('from_uid', '==', _user.uid)
+        .where('from_uid', '==', _qUid)
         .where('type', '==', 'time_change_request')
         .where('status', '==', 'pending').get();
       _ptc.forEach(d => { const x = d.data(); _pendingTc.set(x.lesson_date + '_' + x.lesson_time, { date: x.new_date, time: x.new_time, uses_credit: !!x.uses_credit }); });
@@ -6818,10 +6824,10 @@ async function renderDashboard() {
   _bkPendingTc = _pendingTc;
   // Onaylanmış talepler: "Erteleme ve saat değişikliklerin" kutusunda change_log'dan önceki taşımalar
   let _bkReqHist = [];
-  if (!(_bkAdminPreview && _bkDemoRes)) {
+  if (_qUid) {
     try {
       const _hq = await db.collection('lesson_requests')
-        .where('from_uid', '==', _user.uid)
+        .where('from_uid', '==', _qUid)
         .where('status', '==', 'accepted').get();
       _bkReqHist = _hq.docs.map(d => d.data());
     } catch {}
@@ -7575,7 +7581,7 @@ async function bkWithHoursAccess(user, proceed) {
   renderAccessView(user, 'gate');
 }
 // Yönetim bölümü ayrı dosyada; yalnız yönetici oturumunda yüklenir
-const BK_ADMIN_V = '202612052300';
+const BK_ADMIN_V = '202612060010';
 let _bkAdminLoad = null;
 function bkLoadAdmin() {
   if (_bkAdminLoad) return _bkAdminLoad;

@@ -1770,6 +1770,54 @@ function bkDemoApprove() {
   bkPrevDemoBar();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
+// Hazır örnek: 1 aylık paket, haftada 2 ders; geçmiş dersler yapılmış, biri onay bekliyor, biri saat
+// değiştirilmiş; 1 hak kullanılmış ve 1 hak hediye edilmiş — öğrencinin gerçekte gördüğü her parça bir arada.
+function bkDemoSample() {
+  if (!_bkAdminPreview) return;
+  const now = new Date(bkNow());
+  const iso = ms => new Date(now.getTime() - ms).toISOString();
+  const day = n => { const d = new Date(now); d.setDate(d.getDate() + n); return toDateStr(d); };
+  const dow = n => dateStrToObj(day(n)).getDay();
+  // Dün biten ders onay bekler; yarın ve sonrası planlı
+  const sched = [{ dayIndex: dow(-1), time: '19:00' }, { dayIndex: dow(2), time: '14:00' }];
+  const lessons = [];
+  for (let w = -2; w <= 2; w++) {
+    lessons.push({ date: day(-1 + w * 7), time: '19:00', status: w < 0 ? 'completed' : 'scheduled' });
+    lessons.push({ date: day(2 + w * 7), time: '14:00', status: w < 0 ? 'completed' : 'scheduled' });
+  }
+  lessons.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const moved = lessons.find(l => l.status === 'scheduled' && l.date > day(4));
+  const from = moved ? { date: moved.date, time: moved.time } : null;
+  if (moved) { moved.time = '16:00'; moved.self_changed = true; moved.self_changed_from = from; moved.self_changed_at = iso(60e3); }
+  const name = bkT('adm_prev_sample_name', 'Örnek Öğrenci');
+  _bkDemoReq = { from_uid: _user.uid, from_name: name, status: 'accepted', id: '_', lesson_type: 'monthly' };
+  _bkDemoRes = {
+    student_uid: _user.uid, student_name: name, lesson_type: 'monthly', duration_months: 1, lessons_per_month: 8,
+    schedule: sched, start_date: lessons[0].date, end_date: lessons[lessons.length - 1].date, lessons,
+    reschedule_credits: { [toDateStr(now).slice(0, 7)]: 1 }, payment_confirmed: true,
+    rules_accepted_at: firebase.firestore.Timestamp.now(), rules_version: RULES_CONSENT_VERSION, rules_v3_accepted_at: firebase.firestore.Timestamp.now(),
+    reschedule_log: from ? [{ at: iso(120e3), kind: 'used', via: 'time_change', lesson_date: from.date, n: 1, by: 'admin' },
+      { at: iso(30e3), kind: 'added', gift: true, n: 1, by: 'admin' }] : [],
+    change_log: from ? [{ at: iso(120e3), type: 'time', from, to: { date: from.date, time: '16:00' }, credit: true, left: 0, src: 'request' }] : [],
+  };
+  renderDashboard();
+  bkPrevDemoBar();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+// Admin → öğrenci detayı → "Öğrencinin panelini gör": o öğrencinin gerçek rezervasyonuyla panel (yalnız okunur)
+function admPreviewStudent(uid, s) {
+  if (!_user || _user.email !== ADMIN_EMAIL || !s) return;
+  _bkAdminPreview = true;
+  bkPreviewGuard(true);
+  bkDemoReset();
+  document.documentElement.classList.add('bk-admin-preview');
+  _bkDemoReq = { from_uid: uid, status: 'accepted', id: '_', lesson_type: s.lesson_type };
+  _bkDemoRes = Object.assign({}, s, { _previewUid: uid });
+  renderDashboard();
+  bkPrevDemoBar();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  setTimeout(() => document.getElementById('admExitPreview')?.focus({ preventScroll: true }), 60);
+}
 function bkDemoPaid(on) {
   if (!_bkAdminPreview || !_bkDemoRes) return;
   _bkDemoRes = Object.assign({}, _bkDemoRes, { payment_confirmed: on, payment_pending: false });
@@ -1782,7 +1830,7 @@ function bkPrevDemoBar() {
   const bar = document.getElementById('bkPrevDemo');
   if (!bar) return;
   bar.innerHTML = '';
-  if (!_bkAdminPreview || !_bkDemoReq) { bar.hidden = true; return; }
+  if (!_bkAdminPreview) { bar.hidden = true; return; }
   const add = (key, fb, fn, primary) => {
     const x = document.createElement('button');
     x.type = 'button';
@@ -1791,12 +1839,20 @@ function bkPrevDemoBar() {
     x.onclick = fn;
     bar.append(x);
   };
-  if (!_bkDemoRes) add('adm_prev_approve', 'Onaylanınca: paneli göster', bkDemoApprove, true);
+  // Her an: hazır örnek öğrencinin ders paneli (talep formunu doldurmadan)
+  if (!_bkDemoRes || _bkDemoRes._previewUid) add('adm_prev_sample', 'Örnek öğrenci paneli', bkDemoSample, !_bkDemoReq);
+  if (_bkDemoRes && _bkDemoRes._previewUid) {
+    const tag = document.createElement('span');
+    tag.className = 'adm-chip';
+    tag.textContent = bkT('adm_prev_as', '{who} panelini görüyorsun').replace('{who}', admPoss(_bkDemoRes.student_name || bkT('adm_student', 'Öğrenci')));
+    bar.prepend(tag);
+  } else if (!_bkDemoReq) { /* talep ekranı: yalnız örnek panel düğmesi */ }
+  else if (!_bkDemoRes) add('adm_prev_approve', 'Onaylanınca: paneli göster', bkDemoApprove, true);
   else if (_bkDemoRes.lesson_type !== 'trial') {
     if (_bkDemoRes.payment_confirmed) add('adm_prev_unpaid', 'Ödeme bekliyor hâli', () => bkDemoPaid(false));
     else add('adm_prev_paid', 'Ödeme onaylanınca', () => bkDemoPaid(true), true);
   }
-  add('adm_prev_restart', 'Baştan başla', () => {
+  if (_bkDemoReq || _bkDemoRes) add('adm_prev_back_req', 'Talep ekranına dön', () => {
     bkStopStudentListeners();
     bkDemoReset();
     renderAccessView(_user, 'none');
@@ -3249,6 +3305,10 @@ function admRenderStudents() {
     // Sağ sütun: ödeme, e-posta, ders/erteleme/fiyat, özel not, plan iptali
     const acts = document.createElement('div');
     acts.className = 'adm-stu-acts';
+    const pvBtn = admBtn(bkT('adm_prev_stu', 'Öğrencinin panelini gör'), 'adm-act adm-act--full');
+    pvBtn.title = bkT('adm_prev_stu_t', 'Bu öğrencinin ders panelini onun gördüğü gibi açar; hiçbir şey kaydedilmez.');
+    pvBtn.onclick = () => admPreviewStudent(studentUid, s);
+    acts.append(pvBtn);
     if (isTrial) {
       const b = admBtn(bkT('adm_trial_free', 'Deneme · ücretsiz'), 'adm-act adm-act--paid adm-act--full');
       b.disabled = true;
