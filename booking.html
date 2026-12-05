@@ -3084,14 +3084,16 @@ function bkChgWhen(iso) {
   if (!(t.getTime() > 0)) return bkT('bks_chg_old', 'eski kayıt');
   return t.toLocaleString(window._i18n?.getLang() === 'en' ? 'en-GB' : 'tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' });
 }
+// Öğrenci yalnız bu andan sonraki değişiklikleri görür; öncekiler (ve tarihi bilinmeyenler) yalnız admin panelinde.
+const BK_CHG_STUDENT_FROM = Date.parse('2026-12-05T15:10:00Z');
+function bkChgAfterCut(at) { const t = at ? new Date(at).getTime() : NaN; return t >= BK_CHG_STUDENT_FROM; }
 function bkChangeBoxHtml(res, reqs) {
-  const { ev, outAt } = bkChangeHistory(res, reqs);
+  const all = bkChangeHistory(res, reqs);
+  const ev = all.ev.filter(e => bkChgAfterCut(e.at));
+  const outAt = bkChgAfterCut(all.outAt) ? all.outAt : null;
   if (!ev.length) return '';
   const total = totalRescheduleCredits(res);
-  const log = bkCreditLog(res);
-  const sum = k => Math.max(0, log.filter(x => x.kind === k).reduce((a, x) => a + Math.max(1, x.n || 1), 0)
-    - log.filter(x => x.kind === 'undo' && x.of === k).reduce((a, x) => a + Math.max(1, x.n || 1), 0));
-  const used = log.length ? sum('used') : ev.filter(e => e.credit === true).length;
+  const used = ev.reduce((a, e) => a + (e.type === 'credit' ? (e.x.kind === 'used' ? Math.abs(e.d) : e.x.kind === 'undo' && e.x.of === 'used' ? -Math.abs(e.d) : 0) : (e.credit === true ? 1 : 0)), 0);
   const slot = p => { try { return bkSlotLabel(p.date, p.time || ''); } catch (_) { return `${p.date} ${p.time || ''}`; } };
   const left = n => bkT('bks_chg_left', 'kalan {n}').replace('{n}', n);
   const row = e => {
@@ -3115,8 +3117,8 @@ function bkChangeBoxHtml(res, reqs) {
   const rows = ev.map(row), SHOW = 4;
   const facts = [
     `${escHtml(bkT('bks_chg_s_left', 'Kalan hak'))} <strong class="${total > 0 ? 'is-ok' : 'is-err'}">${total}</strong>`,
-    `${escHtml(bkT('bks_chg_s_used', 'Kullandığın'))} <strong>${used}</strong>`,
-    total <= 0 ? `<span class="bk-chg-out">${escHtml(outAt ? bkT('bks_chg_s_out', 'Hakkın bitti: {at}').replace('{at}', bkChgWhen(outAt)) : bkT('bks_chg_s_out_nd', 'Hakkın bitti'))}</span>` : '',
+    used > 0 ? `${escHtml(bkT('bks_chg_s_used', 'Kullandığın'))} <strong>${used}</strong>` : '',
+    total <= 0 && outAt ? `<span class="bk-chg-out">${escHtml(bkT('bks_chg_s_out', 'Hakkın bitti: {at}').replace('{at}', bkChgWhen(outAt)))}</span>` : '',
   ].filter(Boolean).join('<span class="bk-chg-dot" aria-hidden="true">·</span>');
   return `<section class="bk-chg" aria-label="${escHtml(bkT('bks_chg_t', 'Erteleme ve saat değişikliklerin'))}">
     <div class="bk-chg-head"><p class="bk-chg-t">${escHtml(bkT('bks_chg_t', 'Erteleme ve saat değişikliklerin'))}</p><span class="bk-chg-sum">${facts}</span></div>
