@@ -93,6 +93,7 @@
     adm_chg_k_credit: { tr: `Hak`, en: `Credit` },
     adm_chg_k_time: { tr: `Saat değişikliği`, en: `Time change` },
     adm_chg_k_week: { tr: `1 hafta erteleme`, en: `1-week reschedule` },
+    adm_chg_k_edit: { tr: `Senin düzenlemen`, en: `Your edit` },
     adm_chg_k_cascade: { tr: `Zincir kayma`, en: `Chain shift` },
     adm_chg_c_added: { tr: `{n} hak verildi`, en: `{n} credit(s) given` },
     adm_chg_c_revoked: { tr: `{n} hak sonlandırıldı`, en: `{n} credit(s) ended` },
@@ -2906,7 +2907,7 @@ function admRenderStudents() {
           <button type="button" class="adm-linkbtn" data-act="rlead" data-adm-focus="${studentUid}:rlead">${escHtml(bkT('adm_edit', 'düzenle'))}</button></span>`}
       </div>
       ${s.note ? `<p class="adm-snote">${escHtml(bkT('adm_student_note', 'Öğrenci notu'))}: “${escHtml(s.note)}”</p>` : ''}
-      ${isTrial ? '' : admChangeBoxHtml(s)}`;
+      ${isTrial ? '' : admChangeBoxHtml(s, studentUid)}`;
     left.querySelector('[data-act="phone"]').onclick = () => window.adminEditStudentPhone(studentUid, s.student_phone || '', s.student_name || s.student_email || '');
     const crTile = left.querySelector('[data-act="credits"]');
     if (crTile) crTile.onclick = () => adminGrantRescheduleCredit(studentUid, s);
@@ -3790,7 +3791,7 @@ async function adminChangeLessonTime(studentUid, lessonIdx, allLessons, lesson) 
         const updated = allLessons.map(l =>
           (l.status === 'scheduled' || l.status === 'rescheduled') ? { ...l, time: newTime } : l
         );
-        batch.set(db.collection('reservations').doc(studentUid), { lessons: updated }, {merge:true});
+        batch.set(db.collection('reservations').doc(studentUid), { lessons: updated, ...admEditLog(targets.filter(l => l.time !== newTime).map(l => [{ date: l.date, time: l.time }, { date: l.date, time: newTime }])) }, {merge:true});
         targets.forEach(l => {
           batch.delete(db.collection('booked_slots').doc(l.date + '_' + l.time));
           batch.set(db.collection('booked_slots').doc(l.date + '_' + newTime), { date: l.date, time: newTime, student_uid: studentUid });
@@ -3806,7 +3807,7 @@ async function adminChangeLessonTime(studentUid, lessonIdx, allLessons, lesson) 
           if (!ok) return;
         }
         const updated = allLessons.map((l, i) => i === lessonIdx ? { ...l, time: newTime } : l);
-        batch.set(db.collection('reservations').doc(studentUid), { lessons: updated }, {merge:true});
+        batch.set(db.collection('reservations').doc(studentUid), { lessons: updated, ...admEditLog([[{ date: lesson.date, time: lesson.time }, { date: lesson.date, time: newTime }]]) }, {merge:true});
         batch.delete(db.collection('booked_slots').doc(lesson.date + '_' + lesson.time));
         batch.set(db.collection('booked_slots').doc(lesson.date + '_' + newTime), { date: lesson.date, time: newTime, student_uid: studentUid });
         await batch.commit();
@@ -3875,7 +3876,7 @@ async function adminChangeLessonDate(studentUid, lessonIdx, allLessons, lesson) 
         const updated = allLessons.map((l, i) => i === lessonIdx ? { ...l, date: newDate } : l)
           .sort((a,b) => a.date.localeCompare(b.date));
         const batch = db.batch();
-        batch.set(db.collection('reservations').doc(studentUid), { lessons: updated }, {merge:true});
+        batch.set(db.collection('reservations').doc(studentUid), { lessons: updated, ...admEditLog([[{ date: lesson.date, time: lesson.time }, { date: newDate, time: lesson.time }]]) }, {merge:true});
         batch.delete(db.collection('booked_slots').doc(lesson.date + '_' + lesson.time));
         batch.set(db.collection('booked_slots').doc(newDate + '_' + lesson.time), { date: newDate, time: lesson.time, student_uid: studentUid });
         await batch.commit();
@@ -3912,7 +3913,7 @@ async function adminChangeLessonDate(studentUid, lessonIdx, allLessons, lesson) 
         updated.sort((a,b) => a.date.localeCompare(b.date));
 
         const batch = db.batch();
-        batch.set(db.collection('reservations').doc(studentUid), { lessons: updated }, {merge:true});
+        batch.set(db.collection('reservations').doc(studentUid), { lessons: updated, ...admEditLog(moves.map(m => [{ date: m.oldDate, time: m.time }, { date: m.newDate, time: m.time }])) }, {merge:true});
         moves.forEach(m => {
           batch.delete(db.collection('booked_slots').doc(m.oldDate + '_' + m.time));
           batch.set(db.collection('booked_slots').doc(m.newDate + '_' + m.time), { date: m.newDate, time: m.time, student_uid: studentUid });
@@ -5144,6 +5145,26 @@ function admEndDatePatch(res, lessons) {
 // reschedule_log 'used' satırıyla aynı `at`i taşır (geçmişte tek satır görünür). Bu alan gelmeden önceki
 // taşımalar derslerin üzerindeki izden (from_date / self_changed_from) türetilir.
 // moves[0..selN) seçilen dersler (ilk consumeN'i hak düşer), kalanı zincirleme kayanlar.
+// Berkay Er'in doğrudan gün/saat düzenlemesi (hak düşmez): pairs [[from, to], ...] → change_log alanı
+function admEditLog(pairs) {
+  const t0 = Date.now();
+  const e = (pairs || []).map(([from, to], i) => ({ at: new Date(t0 + i).toISOString(), type: 'edit', from, to, credit: false, src: 'admin' }));
+  return e.length ? { change_log: firebase.firestore.FieldValue.arrayUnion(...e) } : {};
+}
+// Onaylanmış talepler (uid → [...]): change_log'dan önceki taşımalar için; bir kez yüklenir, gelince panel yenilenir
+var _admReqHist = null, _admReqHistLoading = false;
+function admReqHistFor(uid) {
+  if (!_admReqHist && !_admReqHistLoading) {
+    _admReqHistLoading = true;
+    db.collection('lesson_requests').where('status', '==', 'accepted').get().then(q => {
+      const m = new Map();
+      q.forEach(d => { const x = d.data(); if (!x.from_uid) return; if (!m.has(x.from_uid)) m.set(x.from_uid, []); m.get(x.from_uid).push(x); });
+      _admReqHist = m;
+      if (typeof renderAdminPanel === 'function') renderAdminPanel();
+    }).catch(() => { _admReqHist = new Map(); }).finally(() => { _admReqHistLoading = false; });
+  }
+  return (_admReqHist && _admReqHist.get(uid)) || [];
+}
 function admChgEntries(moves, selN, consumeN, creditBefore, src, base) {
   const t0 = base || Date.now();
   return moves.map((m, i) => {
@@ -5154,7 +5175,7 @@ function admChgEntries(moves, selN, consumeN, creditBefore, src, base) {
 }
 // Hesap booking.html'de (öğrenci paneli de aynı geçmişi gösterir)
 function admCreditTimeline(res) { return bkCreditTimeline(res); }
-function admChangeHistory(res) { return bkChangeHistory(res); }
+function admChangeHistory(res, reqs) { return bkChangeHistory(res, reqs); }
 function admChgSlot(p) {
   try { return bkSlotLabel(p.date, p.time || ''); } catch (_) { return `${p.date} ${p.time || ''}`; }
 }
@@ -5172,18 +5193,18 @@ function admChgRowHtml(e) {
       <span class="adm-chg-move">${escHtml(txt.replace('{n}', n))}${x.reason ? ` <span class="adm-cr-why">“${escHtml(x.reason)}”</span>` : ''}</span>
       <span class="adm-chg-cr ${plus ? 'is-plus' : 'is-minus'}">${plus ? '+' : '−'}${n} · ${escHtml(bkT('adm_chg_left', 'kalan {n}').replace('{n}', e.left))}</span></li>`;
   }
-  const kind = e.type === 'time' ? bkT('adm_chg_k_time', 'Saat değişikliği') : e.src === 'cascade' ? bkT('adm_chg_k_cascade', 'Zincir kayma') : bkT('adm_chg_k_week', '1 hafta erteleme');
+  const kind = e.type === 'time' ? bkT('adm_chg_k_time', 'Saat değişikliği') : e.type === 'edit' ? bkT('adm_chg_k_edit', 'Senin düzenlemen') : e.src === 'cascade' ? bkT('adm_chg_k_cascade', 'Zincir kayma') : bkT('adm_chg_k_week', '1 hafta erteleme');
   const cr = e.credit === true
     ? `<span class="adm-chg-cr is-minus">−1 · ${escHtml(e.left == null ? bkT('adm_chg_used', 'hak düştü') : bkT('adm_chg_left', 'kalan {n}').replace('{n}', e.left))}</span>`
     : e.credit === false ? `<span class="adm-chg-cr">${escHtml(bkT('adm_chg_free', 'hak düşmedi'))}</span>` : '<span class="adm-chg-cr"></span>';
   return `<li class="adm-chg-li"><span class="adm-chg-when">${escHtml(when)}</span>
     <span class="adm-chg-kind${e.type === 'time' ? ' is-time' : ''}">${escHtml(kind)}</span>
-    <span class="adm-chg-move">${escHtml(admChgSlot(e.from))} <span aria-hidden="true">→</span><span class="sr-only">→</span> <strong>${escHtml(admChgSlot(e.to))}</strong></span>
+    <span class="adm-chg-move">${escHtml(admChgSlot(e.from))} → <strong>${escHtml(admChgSlot(e.to))}</strong></span>
     ${cr}</li>`;
 }
 // Öğrenci detayındaki kutu: özet (kalan · kullanılan · bitiş anı) + liste (6 satır, gerisi "tümünü göster")
-function admChangeBoxHtml(s) {
-  const { ev, outAt } = admChangeHistory(s);
+function admChangeBoxHtml(s, uid) {
+  const { ev, outAt } = admChangeHistory(s, uid ? admReqHistFor(uid) : []);
   const total = totalRescheduleCredits(s);
   const log = admCreditLog(s);
   const sum = k => Math.max(0, log.filter(x => x.kind === k).reduce((a, x) => a + Math.max(1, x.n || 1), 0)

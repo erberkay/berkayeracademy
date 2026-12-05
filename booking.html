@@ -1925,7 +1925,7 @@
       .bk-todo-n { width:28px; height:28px; }
     }
   </style>
-<script src="assets/js/i18n.js?v=202612052100"></script>
+<script src="assets/js/i18n.js?v=202612052200"></script>
 <script src="assets/js/trial-nav.js?v=202611102000"></script>
 </head>
 <body data-be-intro-first>
@@ -3084,8 +3084,8 @@ function bkChgWhen(iso) {
   if (!(t.getTime() > 0)) return bkT('bks_chg_old', 'eski kayıt');
   return t.toLocaleString(window._i18n?.getLang() === 'en' ? 'en-GB' : 'tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' });
 }
-function bkChangeBoxHtml(res) {
-  const { ev, outAt } = bkChangeHistory(res);
+function bkChangeBoxHtml(res, reqs) {
+  const { ev, outAt } = bkChangeHistory(res, reqs);
   if (!ev.length) return '';
   const total = totalRescheduleCredits(res);
   const log = bkCreditLog(res);
@@ -3106,11 +3106,11 @@ function bkChangeBoxHtml(res) {
         <span class="bk-chg-move">${escHtml(txt)}${x.reason ? ` — “${escHtml(x.reason)}”` : ''}</span>
         <span class="bk-chg-cr ${plus ? 'is-plus' : 'is-minus'}">${plus ? '+' : '−'}${n} · ${escHtml(left(e.left))}</span></li>`;
     }
-    const kind = e.type === 'time' ? bkT('bks_chg_k_time', 'Saat değişikliği') : e.src === 'cascade' ? bkT('bks_chg_k_cascade', 'Otomatik kayma') : bkT('bks_chg_k_week', '1 hafta erteleme');
+    const kind = e.type === 'time' ? bkT('bks_chg_k_time', 'Saat değişikliği') : e.type === 'edit' ? bkT('bks_chg_k_edit', 'Berkay Er değiştirdi') : e.src === 'cascade' ? bkT('bks_chg_k_cascade', 'Otomatik kayma') : bkT('bks_chg_k_week', '1 hafta erteleme');
     const cr = e.credit === true ? `<span class="bk-chg-cr is-minus">−1 · ${escHtml(e.left == null ? bkT('bks_chg_used', 'hak düştü') : left(e.left))}</span>`
       : e.credit === false ? `<span class="bk-chg-cr">${escHtml(bkT('bks_chg_free', 'hak düşmedi'))}</span>` : '<span class="bk-chg-cr"></span>';
     return `<li class="bk-chg-li"><span class="bk-chg-meta"><span>${escHtml(when)}</span><span class="bk-chg-kind${e.type === 'time' ? ' is-time' : ''}">${escHtml(kind)}</span></span>
-      <span class="bk-chg-move">${escHtml(slot(e.from))} <span aria-hidden="true">→</span><span class="sr-only">→</span> <strong>${escHtml(slot(e.to))}</strong></span>${cr}</li>`;
+      <span class="bk-chg-move">${escHtml(slot(e.from))} → <strong>${escHtml(slot(e.to))}</strong></span>${cr}</li>`;
   };
   const rows = ev.map(row), SHOW = 4;
   const facts = [
@@ -3306,27 +3306,46 @@ function bkCreditTimeline(res) {
   return out;
 }
 // Tek liste: taşımalar + hak olayları (verildi / sonlandırıldı / elle düşüldü / geri alındı), yeniden eskiye
-function bkChangeHistory(res) {
+// reqs: öğrencinin lesson_requests kayıtları (onaylanan saat değişikliği / erteleme talepleri) — change_log'dan
+// önceki taşımaların asıl kaynağı (dersin üzerindeki iz yalnız son taşımayı tutar).
+function bkTsIso(v) { try { const d = v && v.toDate ? v.toDate() : (v ? new Date(v) : null); return d && d.getTime() > 0 ? d.toISOString() : null; } catch (_) { return null; } }
+function bkChangeHistory(res, reqs) {
   const tl = bkCreditTimeline(res);
+  const pair = (f, t) => `${f.date}_${f.time || ''}>${t.date}_${t.time || ''}`;
+  const seen = new Set();
   const cl = Array.isArray(res.change_log) ? res.change_log.filter(x => x && x.from && x.to && x.from.date && x.to.date) : [];
-  const ev = cl.map(x => ({ at: x.at, type: x.type === 'time' ? 'time' : 'week', from: x.from, to: x.to, credit: !!x.credit, left: typeof x.left === 'number' ? x.left : null, src: x.src || '' }));
+  const ev = cl.map(x => { seen.add(pair(x.from, x.to)); return { at: x.at, type: ['time', 'edit'].includes(x.type) ? x.type : 'week', from: x.from, to: x.to, credit: !!x.credit, left: typeof x.left === 'number' ? x.left : null, src: x.src || '' }; });
   const byAt = new Set(cl.map(x => x.at));
   tl.forEach(t => { if (byAt.has(t.x.at)) t.taken = true; });
-  // Eski taşımalar: change_log'da hedefi olmayan dersler
-  const logged = new Set(cl.map(x => x.to.date + '_' + x.to.time));
-  const grab = (date, tc) => tl.find(t => !t.taken && t.x.kind === 'used' && t.x.lesson_date === date && (tc ? t.x.via === 'time_change' : t.x.via !== 'time_change'));
+  const grab = (date, tc) => { const u = tl.find(t => !t.taken && t.x.kind === 'used' && t.x.lesson_date === date && (tc ? t.x.via === 'time_change' : t.x.via !== 'time_change')); if (u) u.taken = true; return u; };
+  const push = (e, f, t) => { const k = pair(f, t); if (seen.has(k)) return; seen.add(k); ev.push(e); };
+  // Onaylanan talepler (eskiden yeniye: hak kayıtlarıyla sırayla eşleşsin)
+  (Array.isArray(reqs) ? reqs : []).filter(r => r && r.status === 'accepted' && r.lesson_date && (r.type === 'time_change_request' || r.type === 'reschedule_request'))
+    .map(r => ({ r, at: bkTsIso(r.updated_at) || bkTsIso(r.created_at) }))
+    .sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
+    .forEach(({ r, at }) => {
+      const tc = r.type === 'time_change_request';
+      const from = { date: r.lesson_date, time: r.lesson_time || '' };
+      const to = tc ? { date: r.new_date, time: r.new_time } : { date: r.new_date || addWeekStr(r.lesson_date), time: r.lesson_time || '' };
+      if (!to.date) return;
+      const u = r.credit_used === false ? null : grab(r.lesson_date, tc);
+      push({ at, type: tc ? 'time' : 'week', from, to, credit: r.credit_used === true || !!u ? true : (r.credit_used === false || tl.length ? false : null), left: u ? u.left : null, src: 'request' }, from, to);
+    });
+  // Talep kaydı olmayan eski taşımalar: derslerin üzerindeki iz
   (res.lessons || []).forEach(l => {
-    if (!l || !l.date || logged.has(l.date + '_' + l.time)) return;
+    if (!l || !l.date) return;
     const f = l.self_changed_from;
-    let e = null;
     if (f && f.date) {
-      const u = grab(f.date, true); if (u) u.taken = true;
-      e = { at: l.self_changed_at || (u && u.x.at) || null, type: 'time', from: f, to: { date: l.date, time: l.time }, credit: u ? true : (tl.length ? false : null), left: u ? u.left : null, src: 'request' };
+      const to = { date: l.date, time: l.time };
+      if (seen.has(pair(f, to))) return;
+      const u = grab(f.date, true);
+      push({ at: l.self_changed_at || (u && u.x.at) || null, type: 'time', from: f, to, credit: u ? true : (tl.length ? false : null), left: u ? u.left : null, src: 'request' }, f, to);
     } else if (l.from_date && l.from_date !== l.date) {
-      const u = grab(l.from_date, false); if (u) u.taken = true;
-      e = { at: u ? u.x.at : null, type: 'week', from: { date: l.from_date, time: l.time }, to: { date: l.date, time: l.time }, credit: u ? true : (tl.length ? false : null), left: u ? u.left : null, src: '' };
+      const from = { date: l.from_date, time: l.time }, to = { date: l.date, time: l.time };
+      if (seen.has(pair(from, to))) return;
+      const u = grab(l.from_date, false);
+      push({ at: u ? u.x.at : null, type: 'week', from, to, credit: u ? true : (tl.length ? false : null), left: u ? u.left : null, src: '' }, from, to);
     }
-    if (e) ev.push(e);
   });
   // Taşımaya bağlanmayan hak olayları da (ör. eski "used" kaydı, +1 hak, bitir) aynı listede
   tl.forEach(t => { if (!t.taken) ev.push({ at: t.x.at, type: 'credit', x: t.x, d: t.d, left: t.left }); });
@@ -6656,6 +6675,16 @@ async function renderDashboard() {
     } catch {}
   }
   _bkPendingTc = _pendingTc;
+  // Onaylanmış talepler: "Erteleme ve saat değişikliklerin" kutusunda change_log'dan önceki taşımalar
+  let _bkReqHist = [];
+  if (!(_bkAdminPreview && _bkDemoRes)) {
+    try {
+      const _hq = await db.collection('lesson_requests')
+        .where('from_uid', '==', _user.uid)
+        .where('status', '==', 'accepted').get();
+      _bkReqHist = _hq.docs.map(d => d.data());
+    } catch {}
+  }
 
   // Erteleme hakkı PAKET bazlı havuzdur: N aylık paket = N hak, dersin hangi
   // takvim ayına sarktığı önemsiz. Tek satır özet her zaman görünür; açıklama,
@@ -6697,7 +6726,7 @@ async function renderDashboard() {
         <p>${bkT('bks_credit_howto_html', 'Kullanmak için ders satırındaki <strong>Ertele</strong>\'ye bas (en az 2 saat önce). Ders 1 hafta ileri alınır; Berkay Er onaylayınca 1 hak düşer. Aynı hafta içinde saat değişikliği (<strong>Saati değiştir</strong>) de onaylanınca 1 hak kullanır.')}</p>
         <button type="button" class="btn btn-sm btn-dashed" onclick="window._openExtraCreditModal()">${bkT('bks_credit_buy', '+ Ek Hak Al (500 TL)')}</button>
       </div>
-    </details>${_remaining <= 0 ? bkCreditOutBar(Math.max(1, _pkgMonths + _extraAdded)) : ''}${bkChangeBoxHtml(res)}`;
+    </details>${_remaining <= 0 ? bkCreditOutBar(Math.max(1, _pkgMonths + _extraAdded)) : ''}${bkChangeBoxHtml(res, _bkReqHist)}`;
 
   // Extra lesson purchase button (not for trial)
   const hasFrozenLessons = lessons.some(l => l.status === 'frozen' && l.date >= today);
@@ -7405,7 +7434,7 @@ async function bkWithHoursAccess(user, proceed) {
   renderAccessView(user, 'gate');
 }
 // Yönetim bölümü ayrı dosyada; yalnız yönetici oturumunda yüklenir
-const BK_ADMIN_V = '202612052100';
+const BK_ADMIN_V = '202612052200';
 let _bkAdminLoad = null;
 function bkLoadAdmin() {
   if (_bkAdminLoad) return _bkAdminLoad;

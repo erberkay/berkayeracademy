@@ -472,6 +472,7 @@
     bks_chg_k_credit: { tr: `Erteleme hakkı`, en: `Reschedule credit` },
     bks_chg_k_time: { tr: `Saat değişikliği`, en: `Time change` },
     bks_chg_k_week: { tr: `1 hafta erteleme`, en: `1-week reschedule` },
+    bks_chg_k_edit: { tr: `Berkay Er değiştirdi`, en: `Changed by Berkay Er` },
     bks_chg_k_cascade: { tr: `Otomatik kayma`, en: `Automatic shift` },
     bks_chg_c_added: { tr: `Berkay Er {n} hak ekledi`, en: `Berkay Er added {n} credit(s)` },
     bks_chg_c_revoked: { tr: `Berkay Er {n} hakkı sonlandırdı`, en: `Berkay Er ended {n} credit(s)` },
