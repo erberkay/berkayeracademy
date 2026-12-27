@@ -41,7 +41,7 @@
     wa: `905523070067`,          // .wa-fab ile aynı (arayüz önce sayfadaki bağlantıyı okur)
     waDisplay: `+90 552 307 00 67`,
     extraCreditPrice: 500,
-    selfChangeH: 5, reschH: 2, joinMin: 15, lessonMin: 60, cfmH: 48, lateMin: 10, trialMinDays: 3,
+    selfChangeH: 5, reschH: 2, joinMin: 15, lessonMin: 60, cfmH: 48, lateMin: 10, trialMinDays: 2,
   };
 
   // [kavram, [ifadeler]] — çok kelimeli ifadeler normalleştirilmiş metinde (her kelimeye ek gelebilir),
@@ -768,7 +768,7 @@
     ex: { tr: [`talebimi nasıl gönderirim`, `ders talep formunu nerede bulurum`, `ders almak için başvuru nereden yapılıyor`, `paket için nereden başvurulur`, `Ders talebi nasıl oluştururum?`, `paket nasıl alınır`, `derslere nasıl kayıt olurum`, `gün ve saat nasıl seçilir`, `talep formu nasıl doldurulur`, `haftalık saat seçimi`, `kayıt olmak istiyorum`, `nasıl başlarım`, `derse başlamak istiyorum`],
       en: [`how do I send a lesson request`, `where do I apply for lessons`, `How do I request lessons?`, `how do I sign up for lessons`, `how to pick days and times`] },
     a: [
-      A(`Talep formunda:\n- Bir **kampanyalı paket** (ya da **Tek ders**) seç\n- Gün-saat tablosundan paketin haftalık ders sayısı kadar saat seç (saatler İstanbul saati)\n- İstersen başlangıç tarihi seç (boşsa en yakın uygun hafta)\n- WhatsApp numaranı yaz ve gönder\n\nBerkay Er onaylayınca IBAN ve tutar panelde görünür.`,
+      A(`Talep formunda:\n- Bir **kampanyalı paket** (ya da **Tek ders**) seç\n- Gün-saat tablosundan paketin haftalık ders sayısı kadar saat seç (saatler İstanbul saati)\n- İstersen başlangıç tarihi seç (boşsa en yakın uygun hafta; ilk ders en erken {trial_days} gün sonra)\n- WhatsApp numaranı yaz ve gönder\n\nBerkay Er onaylayınca IBAN ve tutar panelde görünür.`,
         `In the request form:\n- Pick a **package** (or **Single lesson**)\n- Select as many weekly hours as the package has in the day/time grid (Istanbul time)\n- Optionally pick a start date (empty = nearest available week)\n- Enter your WhatsApp number and send\n\nOnce Berkay Er approves, the IBAN and amount appear in the panel.`, 'signedIn'),
       A(`Önce giriş yap. Sonra Ders Paneli'nde paketini ve haftalık gün-saatlerini seçip talep gönderirsin; Berkay Er onaylar. İstersen önce ücretsiz deneme dersi alabilirsin.`,
         `Sign in first. Then in the Lesson panel pick your package and weekly times and send the request; Berkay Er approves. You can take a free trial first.`),

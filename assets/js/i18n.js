@@ -552,7 +552,9 @@
     bk_extra_lesson_title: { tr: 'Ek Ders Talebi', en: 'Extra Lesson Request' },
     bk_time_label:         { tr: 'SAAT', en: 'TIME' },
     bk_slot_full_label:    { tr: '(dolu)', en: '(full)' },
-    bk_slot_too_soon: { tr: '(24 saatten az)', en: '(under 24h)' },
+    bk_slot_too_soon: { tr: '(en erken 2 gün sonra)', en: '(2 days ahead at the earliest)' },
+    bks_trial_lead: { tr: 'En erken 2 gün sonrasını seçebilirsin.', en: 'The earliest you can pick is 2 days from today.' },
+    bks_trial_lead_err: { tr: 'En erken 2 gün sonrasını seçebilirsin.', en: 'The earliest you can pick is 2 days from today.' },
     bk_reschedule_disabled: { tr: `Ödemen onaylanınca saat değiştirme ve erteleme açılır.`, en: `Changing and rescheduling lessons opens once your payment is confirmed.` },
 
     // ── Ders saati değişikliği talebi (Berkay Er onaylar, 1 erteleme hakkı düşer; "_trial" = deneme dersi, hak yok) ──
@@ -1589,7 +1591,7 @@
     bk_tour_form_slots_b: { tr: `Paketinde haftada kaç ders varsa o kadar saat işaretle. Dolu ya da kapalı saatler seçilemez; üstteki düğmelerle sabaha ya da akşama atlayabilirsin.`, en: `Mark as many slots as your package has lessons per week. Booked or closed hours can’t be picked; the buttons above jump to morning or evening.` },
     bk_tour_form_slots_bm: { tr: `Haftada kaç dersin varsa o kadar saat işaretle. Tabloyu yukarı-aşağı kaydırarak diğer saatleri görürsün; üstteki Gece / Sabah / Öğle / Akşam düğmeleriyle atlayabilirsin.`, en: `Mark as many slots as you have lessons per week. Scroll the table up and down for other hours, or jump with the Night / Morning / Afternoon / Evening buttons above it.` },
     bk_tour_form_start_t: { tr: `Başlangıç tarihi`, en: `Start date` },
-    bk_tour_form_start_b: { tr: `İstersen bir başlangıç tarihi seç; boş bırakırsan en yakın uygun haftadan başlar. İlk ders en az 24 saat sonraya düşer.`, en: `Pick a start date if you like; leave it empty to start in the nearest free week. Your first lesson is always at least 24 hours away.` },
+    bk_tour_form_start_b: { tr: `İstersen bir başlangıç tarihi seç; boş bırakırsan en yakın uygun haftadan başlar. İlk ders en erken 2 gün sonraya düşer.`, en: `Pick a start date if you like; leave it empty to start in the nearest free week. Your first lesson is always at least 2 days ahead.` },
     bk_tour_form_phone_t: { tr: `WhatsApp numaran`, en: `Your WhatsApp number` },
     bk_tour_form_phone_b: { tr: `Ders hatırlatmaları ve Berkay Er'in mesajları bu numaraya WhatsApp ile gelir. Yurt dışındaysan + ve ülke koduyla yaz.`, en: `Lesson reminders and messages from Berkay Er arrive on WhatsApp at this number. Abroad? Add + and your country code.` },
     bk_tour_form_send_t: { tr: `Kontrol et ve gönder`, en: `Check and send` },
@@ -1784,11 +1786,11 @@
     bks_back_choices: { tr: `Seçeneklere dön (ücretsiz deneme dersi)`, en: `Back to options (free trial lesson)` },   // booking-ogrenci (başlangıç dostu)
     bks_first_line: { tr: `İlk dersin: <strong>{first}</strong> · son ders: <strong>{last}</strong>`, en: `First lesson: <strong>{first}</strong> · last lesson: <strong>{last}</strong>` },   // booking-ogrenci (başlangıç dostu)
     bks_first_single: { tr: `Dersin: <strong>{first}</strong>`, en: `Your lesson: <strong>{first}</strong>` },   // booking-ogrenci (başlangıç dostu)
-    bks_first_skip_one: { tr: `{slot} dersine 24 saatten az kaldı — o gün bir hafta sonra başlar.`, en: `Less than 24 hours until {slot} — that day starts a week later.` },   // booking-ogrenci (başlangıç dostu)
+    bks_first_skip_one: { tr: `{slot} çok yakın (en erken 2 gün sonrası) — o gün bir hafta sonra başlar.`, en: `{slot} is too soon (2 days ahead at the earliest) — that day starts a week later.` },   // booking-ogrenci (başlangıç dostu)
     bks_first_skip_one_past: { tr: `{slot} saati geçti — o gün bir hafta sonra başlar.`, en: `{slot} has already passed — that day starts a week later.` },
-    bks_first_skip_many: { tr: `{slot} derslerine 24 saatten az kaldı — bu günler bir hafta sonra başlar.`, en: `Less than 24 hours until {slot} — those days start a week later.` },
+    bks_first_skip_many: { tr: `{slot} çok yakın (en erken 2 gün sonrası) — bu günler bir hafta sonra başlar.`, en: `{slot} are too soon (2 days ahead at the earliest) — those days start a week later.` },
     bks_first_skip_many_past: { tr: `{slot} saatleri geçti — bu günler bir hafta sonra başlar.`, en: `{slot} have already passed — those days start a week later.` },
-    bks_first_skip_single: { tr: `{slot} dersine 24 saatten az kaldı — ders bir hafta sonraya alındı.`, en: `Less than 24 hours until {slot} — the lesson moves a week later.` },
+    bks_first_skip_single: { tr: `{slot} çok yakın (en erken 2 gün sonrası) — ders bir hafta sonraya alındı.`, en: `{slot} is too soon (2 days ahead at the earliest) — the lesson moves a week later.` },
     bks_first_skip_single_past: { tr: `{slot} saati geçti — ders bir hafta sonraya alındı.`, en: `{slot} has already passed — the lesson moves a week later.` },
     bks_first_final: { tr: `Kesin tarihler Berkay Er onaylayınca takvimine işlenir.`, en: `Final dates go into your schedule once Berkay Er approves.` },   // booking-ogrenci (başlangıç dostu)
     bks_first_short: { tr: `İlk ders: {first}`, en: `First lesson: {first}` },   // booking-ogrenci (başlangıç dostu)

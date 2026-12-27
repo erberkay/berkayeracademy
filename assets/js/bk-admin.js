@@ -1082,6 +1082,7 @@ async function renderAdminPanel() {
       if (_admStudLoaded) admRenderStudents();
     }, e => { const c=errId(); reqList.innerHTML = `<div class="adm-empty is-err">Hata (${c}): ${escHtml(e.message)}</div>`; });
 
+  const ADM_GATE_OFF_MS = Date.parse('2026-12-27T00:00:00+03:00');
   // Panel erişim talepleri: onaylanınca öğrenci boş saatleri görür (Gelen talepler'in başında)
   let _accInitial = true;
   _adminAccessUnsub = db.collection('booking_access_requests').where('status', '==', 'pending')
@@ -1090,7 +1091,8 @@ async function renderAdminPanel() {
         try { new Audio('assets/audio/bildirim sesi.wav').play().catch(() => {}); } catch (e) {}
       }
       _accInitial = false;
-      _admAccessDocs = snap.docs;
+      // Web'deki erişim kapısı kalktı: ondan kalan eski talepler gösterilmez (yenisi yalnız uygulamadan gelebilir)
+      _admAccessDocs = snap.docs.filter(d => { const t = d.data().createdAt; return !t || !t.toMillis || t.toMillis() >= ADM_GATE_OFF_MS; });
       if (_admLastReqSnap) renderAdminRequests(_admLastReqSnap);
     }, e => { const c = errId(); toast(`${bkT('adm_acc_err', 'Erişim talepleri yüklenemedi')} (${c}): ${e.message || e.code}`, true); });
 
@@ -2258,7 +2260,7 @@ function renderAdminRequests(reqSnap) {
     const isSingleReq = r.lesson_type === 'single';
     let reqLessonCount = 1;
     if (!isSingleReq && !isTrialReq) {
-      try { reqLessonCount = calculateLessonDates(r.schedule, r.duration_months, r.lessons_per_month, r.preferred_start_date, undefined, bkPkgCap(r)).length; }
+      try { reqLessonCount = calculateLessonDates(r.schedule, r.duration_months, r.lessons_per_month, r.preferred_start_date, undefined, bkPkgCap(r), bkAskedAt(r)).length; }
       catch (e) { reqLessonCount = 0; }
     }
     // Paket: talepteki fiyat alanlarına güvenilmez — package_id settings/campaigns'teki
@@ -2314,7 +2316,7 @@ function renderAdminRequests(reqSnap) {
         const _effLpm   = isSingleReq ? 1 : (r.lessons_per_month || 4);
         const _effStart = isSingleReq ? toDateStr(new Date()) : r.preferred_start_date;
         // Check conflicts before accepting
-        const allLessons = calculateLessonDates(r.schedule, _effDur, _effLpm, _effStart, undefined, isSingleReq ? 0 : bkPkgCap(r));
+        const allLessons = calculateLessonDates(r.schedule, _effDur, _effLpm, _effStart, undefined, isSingleReq ? 0 : bkPkgCap(r), bkAskedAt(r));
         const conflicts = await checkConflicts(allLessons, r.from_uid);
         // Onay penceresi: oluşacak tarihler, tutar, paket; çakışan tarihler ayrıca listelenir.
         // Paketli talepte öğrenci yalnız yapılacak ders kadar öder ama paketin indirim
@@ -2350,7 +2352,7 @@ function renderAdminRequests(reqSnap) {
         }
         // Final conflict re-check right before committing (closes race window)
         const freshConflicts = await checkConflicts(
-          calculateLessonDates(r.schedule, _effDur, _effLpm, _effStart, undefined, isSingleReq ? 0 : bkPkgCap(r))
+          calculateLessonDates(r.schedule, _effDur, _effLpm, _effStart, undefined, isSingleReq ? 0 : bkPkgCap(r), bkAskedAt(r))
             .filter(l => !conflicts.has(l.date + '_' + l.time)),
           r.from_uid
         );
@@ -5479,7 +5481,7 @@ async function acceptRequest(reqId, r, conflicts = new Set(), opts = {}) {
   const effDur   = isSingle ? 1 : r.duration_months;
   const effLpm   = isSingle ? 1 : (r.lessons_per_month || 4);
   const effStart = isSingle ? toDateStr(new Date()) : r.preferred_start_date;
-  const allLessons = calculateLessonDates(r.schedule, effDur, effLpm, effStart, undefined, isSingle ? 0 : bkPkgCap(r));
+  const allLessons = calculateLessonDates(r.schedule, effDur, effLpm, effStart, undefined, isSingle ? 0 : bkPkgCap(r), bkAskedAt(r));
   // Skip conflicting slots
   const lessons = allLessons.filter(l => !conflicts.has(l.date + '_' + l.time));
   if (lessons.length === 0) { toast('Tüm ders saatleri çakışıyor — talep kabul edilemez.', true); return; }

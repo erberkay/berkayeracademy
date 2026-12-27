@@ -15,14 +15,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap">
-  <link rel="stylesheet" href="assets/css/ui.css?v=202612021200">
-  <script src="assets/js/theme-init.js?v=202612021200"></script>
-  <link rel="stylesheet" href="assets/css/themes.css?v=202611231200">
-  <link rel="stylesheet" href="assets/css/be-assistant.css?v=202611231200">
-  <script src="assets/js/auth-ui.js?v=202611231200"></script>
-  <script src="assets/js/trial-intro.js?v=202611231200" defer></script>
-  <script src="assets/js/placement-quiz.js?v=202611231200"></script>
-  <script src="assets/js/be-tour.js?v=202611231200"></script>
+  <link rel="stylesheet" href="assets/css/ui.css?v=202612271200">
+  <script src="assets/js/theme-init.js?v=202612271200"></script>
+  <link rel="stylesheet" href="assets/css/themes.css?v=202612271200">
+  <link rel="stylesheet" href="assets/css/be-assistant.css?v=202612271200">
+  <script src="assets/js/auth-ui.js?v=202612271200"></script>
+  <script src="assets/js/trial-intro.js?v=202612271200" defer></script>
+  <script src="assets/js/placement-quiz.js?v=202612271200"></script>
+  <script src="assets/js/be-tour.js?v=202612271200"></script>
   <style>
     /* booking.html — sayfa CSS'i. Token, kontrol, kart, modal, toast ve kabuk ui.css +
        themes.css'ten gelir. Öğrenci ekranları "ÖĞRENCİ TARAFI" (.bk-*), admin paneli
@@ -1958,8 +1958,8 @@
       .bk-todo-n { width:28px; height:28px; }
     }
   </style>
-<script src="assets/js/i18n.js?v=202612052330"></script>
-<script src="assets/js/trial-nav.js?v=202611102000"></script>
+<script src="assets/js/i18n.js?v=202612271200"></script>
+<script src="assets/js/trial-nav.js?v=202612271200"></script>
 </head>
 <body data-be-intro-first>
 <header class="be-header" id="beHeader" data-be-page="booking" data-be-cta="off"><div data-be-slot class="be-slot--mobile bk-admin-slot"><span class="bk-admin-badge"><span class="be-live be-live--err" aria-hidden="true"></span><span data-i18n="adm_role">Admin</span></span></div><div id="authBar"></div></header>
@@ -2667,7 +2667,7 @@ var BK_TOUR_TR = {
   bk_tour_form_slots_b: `Paketinde haftada kaç ders varsa o kadar saat işaretle. Dolu ya da kapalı saatler seçilemez; üstteki düğmelerle sabaha ya da akşama atlayabilirsin.`,
   bk_tour_form_slots_bm: `Haftada kaç dersin varsa o kadar saat işaretle. Tabloyu yukarı-aşağı kaydırarak diğer saatleri görürsün; üstteki Gece / Sabah / Öğle / Akşam düğmeleriyle atlayabilirsin.`,
   bk_tour_form_start_t: `Başlangıç tarihi`,
-  bk_tour_form_start_b: `İstersen bir başlangıç tarihi seç; boş bırakırsan en yakın uygun haftadan başlar. İlk ders en az 24 saat sonraya düşer.`,
+  bk_tour_form_start_b: `İstersen bir başlangıç tarihi seç; boş bırakırsan en yakın uygun haftadan başlar. İlk ders en erken 2 gün sonraya düşer.`,
   bk_tour_form_phone_t: `WhatsApp numaran`,
   bk_tour_form_phone_b: `Ders hatırlatmaları ve Berkay Er'in mesajları bu numaraya WhatsApp ile gelir. Yurt dışındaysan + ve ülke koduyla yaz.`,
   bk_tour_form_send_t: `Kontrol et ve gönder`,
@@ -3421,18 +3421,32 @@ function getEndTime(time) {
 // Ders saatleri İstanbul saatidir (+03:00, yaz saati yok): dateObj'un takvim günü + time
 // İstanbul'da hangi ana denk geliyorsa o karşılaştırılır — öğrencinin cihaz saat dilimi sonucu değiştirmez.
 const MIN_LEAD_MS = 24 * 60 * 60 * 1000;
-function slotStartsTooSoon(dateObj, time, now) {
+// Yeni ders (deneme, paket, tek ders, ek ders) en erken talep gününden BOOK_LEAD_DAYS gün sonraya
+// seçilebilir: bugün ve yarın kapalı (İstanbul takvim günü).
+const BOOK_LEAD_DAYS = 2;
+function bkEarliestDate(asked = new Date()) {
+  return bkIstTodayStr(new Date(asked.getTime() + BOOK_LEAD_DAYS * 86400000));
+}
+function bkSlotStartMs(dateObj, time) {
   const [h, m] = String(time || '00:00').split(':').map(Number);
   const hm = `${String(h || 0).padStart(2, '0')}:${String(m || 0).padStart(2, '0')}`;
-  const start = Date.parse(`${toDateStr(dateObj)}T${hm}:00+03:00`);
-  return start < now.getTime() + MIN_LEAD_MS;
+  return Date.parse(`${toDateStr(dateObj)}T${hm}:00+03:00`);
+}
+// asked: talebin gönderildiği an. Geç onayda öğrencinin seçtiği ilk gün kaymasın diye gün sınırı
+// talep anından sayılır; onay anına 24 saatten yakın ders yine verilmez.
+function slotStartsTooSoon(dateObj, time, now, asked = now) {
+  return toDateStr(dateObj) < bkEarliestDate(asked) || bkSlotStartMs(dateObj, time) < now.getTime() + MIN_LEAD_MS;
+}
+function bkAskedAt(r) {
+  const t = r && r.created_at;
+  return t && t.toDate ? t.toDate() : new Date();
 }
 // İstanbul'daki bugünün tarihi (YYYY-MM-DD)
 function bkIstTodayStr(now = new Date()) {
   return new Date(now.getTime() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 // maxCount: paketin toplam saati haftalık düzenle tam bölünmüyorsa (ör. 1 ay · 5 saat) en erken maxCount ders tutulur
-function calculateLessonDates(schedule, durationMonths, lessonsPerMonth, startDate, now = new Date(), maxCount = 0) {
+function calculateLessonDates(schedule, durationMonths, lessonsPerMonth, startDate, now = new Date(), maxCount = 0, asked = now) {
   if (!lessonsPerMonth) lessonsPerMonth = 4;
   const today = new Date((startDate || bkIstTodayStr(now)) + 'T00:00:00');
   today.setHours(0,0,0,0);
@@ -3442,8 +3456,8 @@ function calculateLessonDates(schedule, durationMonths, lessonsPerMonth, startDa
     // Find the first occurrence of this weekday (startDate included)
     const first = new Date(today);
     while (first.getDay() !== s.dayIndex) first.setDate(first.getDate() + 1);
-    // 24h rule: push the series a week while the first slot is under 24h away (or already past)
-    while (slotStartsTooSoon(first, s.time, now)) first.setDate(first.getDate() + 7);
+    // 2 günlük kural: ilk ders çok yakınsa (ya da geçmişse) seri bir hafta ileri alınır
+    while (slotStartsTooSoon(first, s.time, now, asked)) first.setDate(first.getDate() + 7);
     // Generate exactly totalPerDay lessons, each 7 days apart
     for (let i = 0; i < totalPerDay; i++) {
       const d = new Date(first); d.setDate(d.getDate() + i * 7);
@@ -3460,15 +3474,15 @@ function bkPkgCap(r) {
 }
 
 // Talep formu / bekleme ekranı için ilk ve son ders: calculateLessonDates'in aynısı.
-// skipped: 24 saat kuralı yüzünden en az bir seçili günün ilk haftası atlandıysa true;
+// skipped: 2 günlük kural yüzünden en az bir seçili günün ilk haftası atlandıysa true;
 // skippedSlots: atlanan yuvalar [{ date, time, past }] (past: saati çoktan geçmiş).
 // Tek derste (single) ders onay anında belirlenir; buradaki tarih "şu an onaylansa" tarihidir.
-function bkFirstLessonInfo(schedule, months, lpm, startDate, isSingle, cap = 0) {
+function bkFirstLessonInfo(schedule, months, lpm, startDate, isSingle, cap = 0, asked = new Date()) {
   if (!Array.isArray(schedule) || !schedule.length) return null;
   const now = new Date();
   const dates = isSingle
-    ? calculateLessonDates(schedule.slice(0, 1), 1, 1, toDateStr(now), now)
-    : calculateLessonDates(schedule, months || 1, lpm || 4, startDate || '', now, cap);
+    ? calculateLessonDates(schedule.slice(0, 1), 1, 1, toDateStr(now), now, 0, asked)
+    : calculateLessonDates(schedule, months || 1, lpm || 4, startDate || '', now, cap, asked);
   if (!dates.length) return null;
   const base = startDate && !isSingle ? new Date(startDate + 'T00:00:00') : new Date(now);
   base.setHours(0, 0, 0, 0);
@@ -3476,7 +3490,7 @@ function bkFirstLessonInfo(schedule, months, lpm, startDate, isSingle, cap = 0) 
   (isSingle ? schedule.slice(0, 1) : schedule).forEach(sl => {
     const d = new Date(base);
     while (d.getDay() !== sl.dayIndex) d.setDate(d.getDate() + 1);
-    if (slotStartsTooSoon(d, sl.time, now)) skippedSlots.push({ date: toDateStr(d), time: sl.time, past: slotStartsTooSoon(d, sl.time, new Date(now.getTime() - MIN_LEAD_MS)) });
+    if (slotStartsTooSoon(d, sl.time, now, asked)) skippedSlots.push({ date: toDateStr(d), time: sl.time, past: bkSlotStartMs(d, sl.time) < now.getTime() });
   });
   skippedSlots.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   return { first: dates[0], last: dates[dates.length - 1], count: dates.length, skipped: skippedSlots.length > 0, skippedSlots };
@@ -3491,11 +3505,11 @@ function bkFirstSkippedText(slots, isSingle) {
     : slots.length > 1 ? (past ? 'bks_first_skip_many_past' : 'bks_first_skip_many')
     : (past ? 'bks_first_skip_one_past' : 'bks_first_skip_one');
   const fb = {
-    bks_first_skip_one: '{slot} dersine 24 saatten az kaldı — o gün bir hafta sonra başlar.',
+    bks_first_skip_one: '{slot} çok yakın (en erken 2 gün sonrası) — o gün bir hafta sonra başlar.',
     bks_first_skip_one_past: '{slot} saati geçti — o gün bir hafta sonra başlar.',
-    bks_first_skip_many: '{slot} derslerine 24 saatten az kaldı — bu günler bir hafta sonra başlar.',
+    bks_first_skip_many: '{slot} çok yakın (en erken 2 gün sonrası) — bu günler bir hafta sonra başlar.',
     bks_first_skip_many_past: '{slot} saatleri geçti — bu günler bir hafta sonra başlar.',
-    bks_first_skip_single: '{slot} dersine 24 saatten az kaldı — ders bir hafta sonraya alındı.',
+    bks_first_skip_single: '{slot} çok yakın (en erken 2 gün sonrası) — ders bir hafta sonraya alındı.',
     bks_first_skip_single_past: '{slot} saati geçti — ders bir hafta sonraya alındı.',
   }[key];
   return bkT(key, fb).replace('{slot}', names);
@@ -6216,16 +6230,16 @@ async function renderPendingView(reqData) {
     const isSinglePending = reqData.lesson_type === 'single';
     // Tipli talepte (ödeme/ek ders/erteleme) schedule yoktur — hesap hatası özeti bozmasın
     const pendingLessonCount = isSinglePending ? 1
-      : (Array.isArray(reqData.schedule) ? calculateLessonDates(reqData.schedule, reqData.duration_months, reqData.lessons_per_month, undefined, undefined, bkPkgCap(reqData)).length : 0);
+      : (Array.isArray(reqData.schedule) ? calculateLessonDates(reqData.schedule, reqData.duration_months, reqData.lessons_per_month, undefined, undefined, bkPkgCap(reqData), bkAskedAt(reqData)).length : 0);
     // Paketli talep: tutar kanonik kampanyadan (talepteki package_* alanlarından değil)
     const _pkChk = isSinglePending ? null : requestPackageCheck(reqData);
     const _pk = _pkChk && _pkChk.valid ? _pkChk.pkg : null;
     const _pkP = _pk ? packagePrice(_pk) : null;
     const pendingTotal = _pkP ? _pkP.total : pendingLessonCount * (isSinglePending ? LESSON_PRICE_SINGLE : LESSON_PRICE);
     const _ri2 = window._i18n; const _isEn2 = _ri2?.getLang()==='en';
-    // İlk ders: talep şimdi onaylansa hangi gün başlar (24 saat kuralı + istenen başlangıç)
+    // İlk ders: talep şimdi onaylansa hangi gün başlar (2 günlük kural + istenen başlangıç)
     const _fi = Array.isArray(reqData.schedule) && reqData.schedule.length
-      ? bkFirstLessonInfo(reqData.schedule, reqData.duration_months, reqData.lessons_per_month || PKG_LESSONS_PER_MONTH, reqData.preferred_start_date || '', isSinglePending, isSinglePending ? 0 : bkPkgCap(reqData)) : null;
+      ? bkFirstLessonInfo(reqData.schedule, reqData.duration_months, reqData.lessons_per_month || PKG_LESSONS_PER_MONTH, reqData.preferred_start_date || '', isSinglePending, isSinglePending ? 0 : bkPkgCap(reqData), bkAskedAt(reqData)) : null;
     summary.innerHTML = `
       <dl class="bk-dl">
         ${_pk ? _row(pkgT('bk_pkg_col_pkg', 'Paket'), `${pkgName(_pk)} · ${pkgPlanText(_pk)}`)
@@ -6257,9 +6271,9 @@ async function renderPendingView(reqData) {
           if (reqData.id && reqData.id !== '_') {
             try { await db.collection('lesson_requests').doc(reqData.id).delete(); } catch(_) {}
           }
-          bkWithHoursAccess(_user, () => renderAccessView(_user, 'none'));
+          renderAccessView(_user, 'none');
         }
-      : () => bkWithHoursAccess(_user, () => initRequestForm());
+      : () => initRequestForm();
     if (!isTrialPending) newBtn.setAttribute('data-be-buy', ''); // ilk kez: sistem tanıtımı (trial-intro.js)
     actions.append(newBtn);
   } else {
@@ -6475,7 +6489,7 @@ function initRequestForm(opts) {
     if (first) selectPackage(first.id, false); else { renderSlotLabel(); updateSlotSummary(); }
   });
   const _sdEl = document.getElementById('reqStartDate');
-  _sdEl.min = toDateStr(new Date());
+  _sdEl.min = bkEarliestDate();
   _sdEl.value = '';
   // Pre-fill phone from prior submission if we have it
   if (_user) {
@@ -6597,8 +6611,8 @@ async function renderDashboard() {
   const planEnded = !hasActiveLesson && !!res.end_date && res.end_date < today;
   const allCancelled = !hasActiveLesson;
   if (planEnded || allCancelled) {
-    if (isTrial) { _bkPostTrial = true; bkWithHoursAccess(_user, () => renderAccessView(_user, 'none')); }
-    else bkWithHoursAccess(_user, () => initRequestForm({ endedRes: res, reason: bkEndedReason(res) }));
+    if (isTrial) { _bkPostTrial = true; renderAccessView(_user, 'none'); }
+    else initRequestForm({ endedRes: res, reason: bkEndedReason(res) });
     bkCfmRenderEnded(res); // son derslerin onay penceresi hâlâ açık olabilir
     return;
   }
@@ -6953,7 +6967,7 @@ async function renderDashboard() {
         const _latestTime = AVAILABLE_TIMES.reduce((a, b) => (a > b ? a : b), '00:00');
         for (let d = 1; d <= lastDate; d++) {
           const ds = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-          // 24 saat kuralı: günün son saati bile 24 saatten yakınsa gün seçilemez
+          // 2 günlük kural: bugün ve yarın seçilemez
           const isPast = ds < today || slotStartsTooSoon(new Date(calYear, calMonth, d), _latestTime, new Date());
           const busy = busySlots[ds] || [];
           const isFull = busy.length >= AVAILABLE_TIMES.length;
@@ -6990,13 +7004,13 @@ async function renderDashboard() {
           sel.id = 'xcTime';
           sel.className = 'select';
           const _selDay = dateStrToObj(selDate);
-          const tooSoon = t => slotStartsTooSoon(_selDay, t, new Date()); // 24 saat kuralı
+          const tooSoon = t => slotStartsTooSoon(_selDay, t, new Date()); // 2 günlük kural
           const firstFree = AVAILABLE_TIMES.find(t => !busyT.includes(t) && !tooSoon(t));
           AVAILABLE_TIMES.forEach(t => {
             const o = document.createElement('option');
             o.value = t;
             o.textContent = busyT.includes(t) ? `${t} ${window._i18n?.t('bk_slot_full_label')||'(dolu)'}`
-              : tooSoon(t) ? `${t} ${window._i18n?.t('bk_slot_too_soon')||'(24 saatten az)'}` : t;
+              : tooSoon(t) ? `${t} ${window._i18n?.t('bk_slot_too_soon')||'(en erken 2 gün sonra)'}` : t;
             if (busyT.includes(t) || tooSoon(t)) o.disabled = true;
             sel.append(o);
           });
@@ -7563,25 +7577,9 @@ function isReservationActive(data) {
 
 
 // ─── Load user state ──────────────────────────────────────
-// Boş saatler yalnız Berkay Er'in onayladığı erişim talebinden sonra görünür
-// (booking_access_requests/{uid} status 'approved'; booked_slots okuma kuralı da buna
-// bağlı). Aktif planı olmayan herkes — ilk kez ders alacak, denemesi ya da paketi biten —
-// önce erişim talebi gönderir. Plan aktifleşince onay tüketilir (belge silinir); aktif
-// öğrenci saat değişikliğini dolu/boş görmeden talep olarak gönderir.
-async function bkAccessDoc(user) {
-  try { const s = await db.collection('booking_access_requests').doc(user.uid).get(); return s.exists ? s.data() : null; }
-  catch (e) { return null; }
-}
-async function bkWithHoursAccess(user, proceed) {
-  const a = await bkAccessDoc(user);
-  if (_user !== user) return;
-  if (a && a.status === 'approved') { proceed(); return; }
-  if (a && a.status === 'pending') { renderAccessView(user, 'pending'); return; }
-  if (a && a.status === 'rejected') { renderAccessView(user, 'rejected', a.reject_reason || ''); return; }
-  renderAccessView(user, 'gate');
-}
+// Giriş yapan öğrenci doğrudan fiyatları, saatleri ve deneme dersini görür; erişim talebi / onayı yok.
 // Yönetim bölümü ayrı dosyada; yalnız yönetici oturumunda yüklenir
-const BK_ADMIN_V = '202612060010';
+const BK_ADMIN_V = '202612271200';
 let _bkAdminLoad = null;
 function bkLoadAdmin() {
   if (_bkAdminLoad) return _bkAdminLoad;
@@ -7620,6 +7618,9 @@ async function loadUserState(user) {
     renderAdminPanel(); return;
   }
   _bkPostTrial = false;
+  // Eski kapıdan kalan bekleyen erişim talebi yöneticinin listesinden düşsün
+  db.collection('booking_access_requests').doc(user.uid).get()
+    .then(sn => (sn.exists && sn.data().status === 'pending' ? sn.ref.delete() : null)).catch(() => {});
   bkPfCheck(user);
   loadCampaigns(); // kampanyalar erken okunur (talep formu / bekleme özeti aynı isteği bekler)
   bkLoadBank();    // ödeme hesabı — ödeme kutusu çizilmeden önce beklenir
@@ -7636,14 +7637,12 @@ async function loadUserState(user) {
   if (resSnap && resSnap.exists) {
     const rd = resSnap.data();
     if (isReservationActive(rd)) {
-      // Plan aktif: saat görme onayı tüketilir (bir sonraki planda yeniden talep gerekir)
-      db.collection('booking_access_requests').doc(user.uid).delete().catch(() => {});
       renderDashboard(); return;
     }
     // Reservation exists but not active (trial done / plan ended) —
     // show the picker screen (trial vs package) so they can book again.
-    if (rd.lesson_type === 'trial') { _bkPostTrial = true; await bkWithHoursAccess(user, () => renderAccessView(user, 'none')); }
-    else await bkWithHoursAccess(user, () => initRequestForm({ endedRes: rd, reason: bkEndedReason(rd) }));
+    if (rd.lesson_type === 'trial') { _bkPostTrial = true; renderAccessView(user, 'none'); }
+    else initRequestForm({ endedRes: rd, reason: bkEndedReason(rd) });
     bkCfmRenderEnded(rd); // biten derslerin 48 saatlik onay penceresi
     return;
   }
@@ -7657,7 +7656,7 @@ async function loadUserState(user) {
     const latestTrial = trialSnap.docs.sort((a,b) => (b.data().created_at?.seconds||0) - (a.data().created_at?.seconds||0))[0];
     const req = latestTrial.data();
     if (req.status === 'pending') { renderPendingView({ ...req, id: latestTrial.id }); return; }
-    if (req.status === 'accepted') { await bkWithHoursAccess(user, () => renderAccessView(user, 'none')); return; }
+    if (req.status === 'accepted') { renderAccessView(user, 'none'); return; }
     // status === 'rejected' → fall through to picker so they can submit again
   }
 
@@ -7674,12 +7673,12 @@ async function loadUserState(user) {
   if (pendingReqSnap)  { renderPendingView({ ...pendingReqSnap.data(),  id: pendingReqSnap.id  }); return; }
   if (rejectedReqSnap) { renderPendingView({ ...rejectedReqSnap.data(), id: rejectedReqSnap.id }); return; }
 
-  // No reservation, no pending request → erişim onaylıysa seçim ekranı (deneme / paket)
-  await bkWithHoursAccess(user, () => renderAccessView(user, 'none'));
+  // No reservation, no pending request → seçim ekranı (deneme / paket)
+  renderAccessView(user, 'none');
 }
 
 // ─── Booking Access View ───────────────────────────────────
-function renderAccessView(user, state, rejectReason) {
+function renderAccessView(user, state) {
   showView('view-access');
   bkTourSetState(state === 'none' ? (_bkPostTrial ? 'posttrial' : 'new') : null);
   // Kart burada da dursun (deneme dersi biten / aboneliği olmayan öğrenci),
@@ -7688,7 +7687,7 @@ function renderAccessView(user, state, rejectReason) {
   const card = document.getElementById('accessCard');
 
   if (state === 'none') {
-    const minDate = (() => { const d = new Date(); d.setDate(d.getDate()+3); return toDateStr(d); })();
+    const minDate = bkEarliestDate();
     const _av = window._i18n;
     card.innerHTML = `
       <div class="bk-form-titles">
@@ -7718,6 +7717,7 @@ function renderAccessView(user, state, rejectReason) {
         <div class="field">
           <label class="field-label" for="trialDate">${_av?.t('bk_access_date_lbl')||'Tarih'}</label>
           <input type="date" id="trialDate" min="${minDate}" class="input input-mono" aria-describedby="trialDaysHelp">
+          <p class="field-help">${bkT('bks_trial_lead', 'En erken 2 gün sonrasını seçebilirsin.')}</p>
           <p class="field-help" id="trialDaysHelp"></p>
           <p class="bk-trial-day" id="trialDayName" aria-live="polite"></p>
         </div>
@@ -7778,6 +7778,13 @@ function renderAccessView(user, state, rejectReason) {
       if (dayNameEl) dayNameEl.textContent = date ? bkDayLong(date, false) : '';
       if (!date) { wrap.style.display = 'none'; return; }
       wrap.style.display = 'none';
+      // Telefonlarda min her zaman uygulanmaz: erken tarih elle seçilirse saatler açılmaz
+      const errBox = card.querySelector('#trialErr');
+      if (date < bkEarliestDate()) {
+        errBox.textContent = bkT('bks_trial_lead_err', 'En erken 2 gün sonrasını seçebilirsin.'); errBox.style.display = '';
+        return;
+      }
+      errBox.style.display = 'none';
       loading.style.display = '';
       grid.innerHTML = '';
       selLabel.textContent = '';
@@ -7867,6 +7874,7 @@ function renderAccessView(user, state, rejectReason) {
       const phoneRaw = (card.querySelector('#trialPhone')?.value || '').trim();
       const errEl = card.querySelector('#trialErr');
       if (!date) { errEl.textContent = window._i18n?.t('bk_err_no_date')||'Lütfen bir tarih seçin.'; errEl.style.display=''; return; }
+      if (date < bkEarliestDate()) { errEl.textContent = bkT('bks_trial_lead_err', 'En erken 2 gün sonrasını seçebilirsin.'); errEl.style.display=''; return; }
       if (!time) { errEl.textContent = window._i18n?.t('bk_err_no_time')||'Lütfen bir saat seçin.'; errEl.style.display=''; return; }
       // Kabul edilen formatlar: Türk numarası (5XX XXX XX XX, 05XX..., 90...)
       // veya uluslararası E.164 (+ ile başlar, ülke kodu dahil 8-15 rakam).
@@ -7952,87 +7960,6 @@ function renderAccessView(user, state, rejectReason) {
       } catch(e) { const c=errId(); errEl.textContent=`${window._i18n?.getLang()==='en'?'Error':'Hata'} (${c}): `+(e.message||e.code); errEl.style.display=''; btn.disabled=false; btn.textContent=window._i18n?.t('bk_access_trial_btn')||'Deneme Dersi İste →'; }
     };
     return;
-  }
-
-  if (state === 'gate') {
-    // Boş saatler ancak erişim talebi onaylanınca görünür (öğrenci saat avlamasın)
-    card.innerHTML = `
-      <div class="bk-form-titles">
-        <span class="bk-kicker bk-kicker--gold">${bkT('bks_access_kicker', 'İlk adım')}</span>
-        <h2 class="bk-h2">${bkT('bk_gate_title', 'Panele erişim talebi gönder')}</h2>
-        <p class="bk-sub">${bkT('bk_gate_desc', 'Ders saatleri, Berkay Er erişim talebini onayladıktan sonra görünür. Onaylanınca bu sayfa kendiliğinden açılır; deneme dersi ya da paket seçip saatini o zaman belirlersin.')}</p>
-      </div>
-      <label class="field-label" for="gateMsg">${bkT('bk_gate_msg_label', 'Kısaca kendini tanıt (isteğe bağlı)')}</label>
-      <textarea class="textarea" id="gateMsg" maxlength="500" rows="3" placeholder="${escHtml(bkT('bk_gate_msg_ph', 'Örn. Ableton\'a yeni başladım, haftada 1 ders düşünüyorum.'))}"></textarea>
-      <div class="form-error" id="gateErr" style="display:none"></div>
-      <button type="button" class="btn btn-primary btn-lg btn-block" id="gateSendBtn">${bkT('bk_access_send_btn', 'Erişim Talebi Gönder →')}</button>`;
-    const gBtn = card.querySelector('#gateSendBtn');
-    gBtn.onclick = async () => {
-      const errEl = card.querySelector('#gateErr');
-      errEl.style.display = 'none';
-      gBtn.disabled = true; gBtn.textContent = bkT('bk_submitting', 'Gönderiliyor…');
-      try {
-        await db.collection('booking_access_requests').doc(user.uid).set({
-          uid: user.uid,
-          name: user.displayName?.trim() || user.email?.split('@')[0] || '',
-          email: (user.email || '').toLowerCase(),
-          photo: user.photoURL || '',
-          message: card.querySelector('#gateMsg').value.trim().slice(0, 500),
-          status: 'pending',
-          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-        });
-        renderAccessView(user, 'pending');
-      } catch (e) {
-        const c = errId();
-        errEl.textContent = `${bkT('bk_err', 'Hata')} (${c}): ${e.message || e.code}`; errEl.style.display = '';
-        gBtn.disabled = false; gBtn.textContent = bkT('bk_access_send_btn', 'Erişim Talebi Gönder →');
-      }
-    };
-    return;
-  }
-
-  if (state === 'pending') {
-    const _avp = window._i18n;
-    card.innerHTML = `
-      <div class="bk-status"><h2 class="bk-h2 be-accent">${_avp?.t('bk_access_pending_title')||'Talep İnceleniyor'}</h2>
-      <p class="bk-sub">${_avp?.t('bk_access_pending_desc')||'Erişim talebiniz alındı. Berkay Er inceledikten sonra bu sayfa otomatik olarak güncellenecek.'}</p></div>
-      <button class="btn btn-ghost" id="cancelAccessBtn">${_avp?.t('bk_access_cancel_btn')||'Talebi İptal Et'}</button>`;
-    card.querySelector('#cancelAccessBtn').onclick = async () => {
-      if (!confirm(window._i18n?.t('bk_access_cancel_confirm')||'Erişim talebini iptal etmek istediğine emin misin?')) return;
-      try {
-        await db.collection('booking_access_requests').doc(user.uid).delete();
-        if (_accessListenUnsub) { _accessListenUnsub(); _accessListenUnsub = null; }
-        renderAccessView(user, 'gate');
-      } catch(e) { const c=errId(); toast(`Hata (${c}): `+(e.message||e.code), true); }
-    };
-    // Auto-refresh: watch for status change
-    if (_accessListenUnsub) { _accessListenUnsub(); _accessListenUnsub = null; }
-    _accessListenUnsub = db.collection('booking_access_requests').doc(user.uid)
-      .onSnapshot(snap => {
-        if (!snap.exists) return;
-        const st = snap.data().status;
-        if (st === 'approved') {
-          if (_accessListenUnsub) { _accessListenUnsub(); _accessListenUnsub = null; }
-          loadUserState(user);
-        } else if (st === 'rejected') {
-          if (_accessListenUnsub) { _accessListenUnsub(); _accessListenUnsub = null; }
-          renderAccessView(user, 'rejected', snap.data().reject_reason || '');
-        }
-      }, e => { const c=errId(); toast(`${window._i18n?.getLang()==='en'?'Connection error':'Bağlantı hatası'} (${c}): ${e.code||e.message}`, true); });
-    return;
-  }
-
-  if (state === 'rejected') {
-    const _avr = window._i18n;
-    card.innerHTML = `
-      <div class="bk-status bk-status--rejected"><h2 class="bk-h2">${_avr?.t('bk_access_rejected_title')||'Talep Reddedildi'}</h2>
-      <p class="bk-sub">${rejectReason || (_avr?.t('bk_access_rejected_default')||'Şu an için uygun görülmedi.')}</p></div>
-      <button class="btn btn-ghost" id="accessRetryBtn">${_avr?.t('bk_access_retry_btn')||'Tekrar Talep Gönder'}</button>`;
-    card.querySelector('#accessRetryBtn').onclick = async () => {
-      // Delete old rejected request so they can send a new one
-      try { await db.collection('booking_access_requests').doc(user.uid).delete(); } catch(e) { const c=errId(); toast(`${window._i18n?.getLang()==='en'?'Error':'Hata'} (${c}): ${e.code||e.message}`, true); return; }
-      renderAccessView(user, 'gate');
-    };
   }
 }
 
@@ -8298,9 +8225,9 @@ auth.onAuthStateChanged(user => {
 });
 </script>
 <!-- Site içi asistan: motor + bilgi tabanı + arayüz (window.beAssistant) -->
-<script src="assets/js/be-assistant.js?v=202611271200"></script>
-<script src="assets/js/be-assistant-kb.js?v=202612051200"></script>
-<script src="assets/js/be-assistant-ui.js?v=202612051200"></script>
+<script src="assets/js/be-assistant.js?v=202612271200"></script>
+<script src="assets/js/be-assistant-kb.js?v=202612271200"></script>
+<script src="assets/js/be-assistant-ui.js?v=202612271200"></script>
 <script>(function(){
   // Dil değişince JS'in ürettiği metinler (paket tablosu, slot ipucu, tek ders notu) yeniden çizilir
   function init(){

@@ -560,7 +560,7 @@ exports.notifyAdminOnNewRequest = onDocumentCreated(
 );
 
 // ─── Panel erişim talebi (booking_access_requests/{uid}) ───────────────
-// Öğrenci boş saatleri ancak bu talep onaylanınca görür (firestore.rules hasHoursAccess).
+// Web'deki erişim kapısı kalktı; bu iki fonksiyon yalnız iOS/Mac uygulamasının talepleri için.
 // Yeni talep → admine WhatsApp; onay/red → öğrenciye e-posta.
 exports.notifyAdminOnAccessRequest = onDocumentCreated(
     {region: "europe-west1", document: "booking_access_requests/{uid}"},
